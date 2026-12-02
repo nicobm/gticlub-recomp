@@ -1,70 +1,71 @@
-# GTI Club+ para PC (recompilación nativa)
+# GTI Club+ for PC (native recompilation)
 
-Recompilación para PC de *GTI Club + Rally Côte d'Azur* (PS3, `NPEB00060`): el
-código de la PS3 se traduce a C++ y se ejecuta de forma nativa, con un
-renderizador **OpenGL** propio para la RSX y audio emulado en hilos del host.
-No usa RPCS3 para jugar.
+PC recompilation of *GTI Club + Rally Côte d'Azur* (PS3, `NPEB00060`): the PS3
+code is translated to C++ and runs natively, with its own **OpenGL** renderer
+for the RSX and audio emulated on host threads. It does not use RPCS3 to play.
 
-**Cómo se ejecuta:** el resultado es un ejecutable de Windows
-(`Racing Club+.exe`). El Flatpak lo ejecuta con el **Wine que aporta su propio
-runtime** (`org.winehq.Wine`), **100 % Wayland**. No hace falta Windows ni
-instalar Wine en el host: la única vía soportada de distribución es el Flatpak.
+**How it runs:** the result is a Windows executable (`Racing Club+.exe`). The
+Flatpak runs it with the **Wine provided by its own runtime**
+(`org.winehq.Wine`), **100 % Wayland**. You do not need Windows or Wine on the
+host: the only supported distribution channel is the Flatpak.
 
-**Este repositorio no incluye ningún archivo del juego.** Necesitás tu propia
-copia (`EBOOT.BIN`/`EBOOT.elf` y `USRDIR/data`) o un paquete ya recompilado.
-No redistribuyas `prebuilt/`, `re/`, `capture/`, `src/recomp/full/` ni los
-datos extraídos del juego.
+**This repository contains no game files.** You need your own copy
+(`EBOOT.BIN`/`EBOOT.elf` and `USRDIR/data`) or an already recompiled build. Do
+not redistribute `prebuilt/`, `re/`, `capture/`, `src/recomp/full/` or data
+extracted from the game.
 
-> **Fork.** Este proyecto parte del trabajo de recompilación original de
-> ilesraider y colaboradores. Acá se mantiene el port, el empaquetado para
-> Linux y las herramientas. Repositorio:
+> **Fork.** This project is based on the original recompilation work by
+> ilesraider and contributors. This fork maintains the port, the Linux
+> packaging and the tooling. Repository:
 > [nicobm/gticlub-recomp](https://github.com/nicobm/gticlub-recomp).
 
-## Índice
+## Table of contents
 
-- [Estado](#estado)
-- [Flatpak (única vía)](#flatpak-única-vía)
-- [Sandbox del Flatpak](#sandbox-del-flatpak)
-- [Compilar desde el código](#compilar-desde-el-código)
-- [Ajustes del juego](#ajustes-del-juego-gtiportini)
-- [Gráficos](#gráficos)
-- [Rendimiento](#rendimiento)
+- [Status](#status)
+- [Flatpak (only supported way)](#flatpak-only-supported-way)
+- [Flatpak sandbox](#flatpak-sandbox)
+- [Building from source](#building-from-source)
+- [Game settings (`gtiport.ini`)](#game-settings-gtiportini)
+- [Graphics](#graphics)
+- [Performance](#performance)
 - [Audio](#audio)
-- [Controles](#controles)
-- [Solución de problemas](#solución-de-problemas)
-- [Estructura del repositorio](#estructura-del-repositorio)
-- [Documentación](#documentación)
-- [Créditos y legal](#créditos-y-legal)
+- [Controls](#controls)
+- [Troubleshooting](#troubleshooting)
+- [Repository layout](#repository-layout)
+- [Documentation](#documentation)
+- [Credits and legal](#credits-and-legal)
 
-## Estado
+## Status
 
-- **Offline:** jugable (menú, selección de coche, carreras, repeticiones).
-- **Online/LAN:** esta build no trae pila de red. El menú existe, pero
-  `socket()` falla y `sceNpManagerGetStatus` responde «offline». El Flatpak
-  además se compila **sin red** (ver [sandbox](#sandbox-del-flatpak)).
-- **Flatpak + Wine:** única vía soportada. `build-flatpak.py` empaqueta
-  el `Racing Club+.exe` ya recompilado; Wine viene del runtime
-  `org.winehq.Wine` del Flatpak, no del host.
-- **Audio:** el mixer MultiStream corre recompilado en un hilo aparte.
-- **Gráficos:** solo Wayland. Wine usa su driver Wayland nativo; el Flatpak no
-  expone X11. El lanzador elige **OpenGL** en una VM con `virtio-gpu`/virgl y
-  **Vulkan** en una GPU real (con vuelta automática a OpenGL si Vulkan no está
-  disponible).
-- **Herramientas:** todo el tooling es **Python 3**. No hay `.bat`, `.sh`,
-  `make` ni otros lenguajes de script: el juego es C++ y el resto Python.
+- **Offline:** playable (menus, car selection, races, replays).
+- **Online/LAN:** this build has no network stack. The menu exists, but
+  `socket()` fails and `sceNpManagerGetStatus` reports "offline". The Flatpak is
+  also built **without network** (see [sandbox](#flatpak-sandbox)).
+- **Flatpak + Wine:** the only supported way. `build-flatpak.py` packages the
+  already recompiled `Racing Club+.exe`; Wine comes from the Flatpak's
+  `org.winehq.Wine` runtime, not from the host.
+- **Audio:** the MultiStream mixer runs recompiled on a separate thread.
+- **Graphics:** Wayland only. Wine uses its native Wayland driver; the Flatpak
+  does not expose X11. The launcher picks **OpenGL** on a VM with
+  `virtio-gpu`/virgl and **Vulkan** on a real GPU (falling back to OpenGL when
+  Vulkan is unavailable).
+- **Tooling:** all tooling is **Python 3**. No `.bat`, `.sh`, `make` or other
+  scripting languages: the game is C++ and everything else is Python.
 
-## Flatpak (única vía)
+## Flatpak (only supported way)
 
-Requisitos:
+Requirements:
 
-- Un paquete con el juego **ya recompilado** (`Racing Club+.exe` + `juego/`),
-  por ejemplo `Racing Club+ Instalador.zip`, o la carpeta `Racing Club+`.
-- `flatpak` y `flatpak-builder` en el host, o Toolbox. Si faltan, el script
-  entra (o crea) el contenedor `gticlub-recomp` y los instala dentro con
-  `sudo dnf`. Sin Toolbox solo imprime el comando del gestor de paquetes.
-- Runtimes de usuario: `org.freedesktop.Platform//26.08`,
-  `org.freedesktop.Sdk//26.08` y `org.winehq.Wine//stable-26.08`. El script
-  los instala en el usuario si faltan.
+- A package with the **already recompiled** game (`Racing Club+.exe` +
+  `juego/`), for example `Racing Club+ Instalador.zip`, or the `Racing Club+`
+  folder.
+- `flatpak` and `flatpak-builder` on the host, or Toolbox. If missing, the
+  script enters (or creates) the `gticlub-recomp` container and installs them
+  inside it with `sudo dnf`. Without Toolbox it only prints your package
+  manager's command.
+- User runtimes: `org.freedesktop.Platform//26.08`,
+  `org.freedesktop.Sdk//26.08` and `org.winehq.Wine//stable-26.08`. The script
+  installs them for the user if they are missing.
 
 ```sh
 git clone https://github.com/nicobm/gticlub-recomp
@@ -73,145 +74,147 @@ python3 build-flatpak.py
 flatpak run --user io.github.nicobm.GtiClubRecomp
 ```
 
-Si el zip no está en `~/Descargas` o `~/Documentos`, pasá la ruta:
+If the zip is not in `~/Downloads` or `~/Documents`, pass the path:
 
 ```sh
-python3 build-flatpak.py "/ruta/Racing Club+ Instalador.zip"
+python3 build-flatpak.py "/path/to/Racing Club+ Instalador.zip"
 ```
 
-El `.rar`/`.zip` del ROM es opcional y se puede pasar en cualquier orden:
+The ROM `.rar`/`.zip` is optional and may be passed in any order:
 
 ```sh
-python3 build-flatpak.py "/ruta/Racing Club+ Instalador.zip" "/ruta/GTI Club...rar"
+python3 build-flatpak.py "/path/to/Racing Club+ Instalador.zip" "/path/to/GTI Club....rar"
 ```
 
-Qué hace `build-flatpak.py`:
+What `build-flatpak.py` does:
 
-1. Clasifica los argumentos (zip del recompilado / ROM).
-2. Extrae `Racing Club+/` a `prebuilt/` (ignorado por git).
-3. Verifica `Racing Club+.exe`, `juego/EBOOT.elf` (SHA1 oficial), `data` y
+1. Classifies the arguments (recompiled package / ROM).
+2. Extracts `Racing Club+/` into `prebuilt/` (ignored by git).
+3. Verifies `Racing Club+.exe`, `juego/EBOOT.elf` (official SHA1), `data` and
    `shadercache`.
-4. Comprueba/instala los runtimes necesarios (Platform, SDK y Wine) sin sudo.
-5. Construye el Flatpak con `flatpak-builder --user` y lo exporta a `repo/`.
-6. Lo instala en el usuario desde el remoto local `gticlub-local`, separado
-   de Flathub, y lo deja desactivado.
+4. Checks/installs the required runtimes (Platform, SDK and Wine) without sudo.
+5. Builds the Flatpak with `flatpak-builder --user` and exports it to `repo/`.
+6. Installs it for the user from the local `gticlub-local` remote, separate
+   from Flathub, and leaves it disabled.
 
-`flatpak-builder` puede separar símbolos de depuración en
-`io.github.nicobm.GtiClubRecomp.Debug`. No hace falta para jugar: el script no
-lo instala y quita el que haya dejado un build anterior. Usá `--debug` si lo
-querés para `gdb`:
+`flatpak-builder` may split debug symbols into
+`io.github.nicobm.GtiClubRecomp.Debug`. You do not need it to play: the script
+does not install it and removes any left over by a previous build. Use
+`--debug` if you want it for `gdb`:
 
 ```sh
 python3 build-flatpak.py --debug
 ```
 
-La primera ejecución copia el juego (~440 MB) a:
+The first run copies the game (~440 MB) to:
 
 ```text
 ~/.var/app/io.github.nicobm.GtiClubRecomp/data/racing-club/game
 ```
 
-y crea el prefijo de Wine en:
+and creates the Wine prefix in:
 
 ```text
 ~/.var/app/io.github.nicobm.GtiClubRecomp/data/wineprefix
 ```
 
-Más detalles de permisos, actualización y desinstalación: **[FLATPAK.md](FLATPAK.md)**.
+More details on permissions, updating and uninstalling: **[FLATPAK.md](FLATPAK.md)**
+(Spanish).
 
-## Sandbox del Flatpak
+## Flatpak sandbox
 
-El manifiesto es deliberadamente mínimo:
+The manifest is deliberately minimal:
 
-| Permiso | Para qué |
+| Permission | For |
 |---|---|
-| `--socket=wayland` | pantalla (no hay X11 ni XWayland) |
-| `--socket=pulseaudio` | sonido |
+| `--socket=wayland` | display (no X11 or XWayland) |
+| `--socket=pulseaudio` | sound |
 | `--device=dri` | GPU |
-| `--device=input` | mandos |
-| `--share=ipc` | memoria compartida |
+| `--device=input` | gamepads |
+| `--share=ipc` | shared memory |
 
-Lo que **no** tiene:
+What it does **not** have:
 
-- `--share=network`: sin red. El juego no puede abrir sockets ni conectar
-  online; encaja con que esta build no implemente la pila de red.
-- `--filesystem=home`: no ve tu carpeta personal (`~/Documentos`,
-  `~/Descargas`, etc.).
-- `--filesystem=host` (ni el resto de rutas del host): `--nofilesystem=host`
-  lo deja explícito.
+- `--share=network`: no network. The game cannot open sockets or play online;
+  this matches the fact that this build does not implement a network stack.
+- `--filesystem=home`: it cannot see your home directory (`~/Documents`,
+  `~/Downloads`, etc.).
+- `--filesystem=host` (or any other host path): `--nofilesystem=host` makes
+  that explicit.
 
-El juego solo escribe en su propio directorio de datos
-(`~/.var/app/io.github.nicobm.GtiClubRecomp`), que Flatpak permite siempre.
+The game only writes to its own Flatpak data directory
+(`~/.var/app/io.github.nicobm.GtiClubRecomp`), which Flatpak always allows.
 
-## Compilar desde el código
+## Building from source
 
-El juego completo (`Racing Club+.exe`) se compila como el target
-`recomp_boot`. Para generarlo hacen falta los fuentes recompilados del
-`EBOOT.elf`, que **no están en el repositorio** porque son datos derivados del
-juego (`src/recomp/full/`, `src/recomp/gen/`, `src/recomp/spu_gen/`).
+The full game (`Racing Club+.exe`) is built as the `recomp_boot` target. To
+generate it you need the recompiled sources from `EBOOT.elf`, which are **not
+in the repository** because they are data derived from the game
+(`src/recomp/full/`, `src/recomp/gen/`, `src/recomp/spu_gen/`).
 
-La vía para generar el recompilado desde tu copia es el instalador (compila
-con mingw porque el port es un `.exe` de Windows; el Flatpak lo ejecuta con
-Wine). Descifra el `EBOOT.BIN` con tu licencia `.rap`, genera el código
-recompilado, compila y deja `Racing Club+.exe` + `juego/` + `dev_flash/`.
-`--keep` conserva `re/`, `src/recomp/full/` y `build-inst/` para recompilar
-más rápido.
+The way to generate the recompiled build from your own copy is the installer
+(it compiles with mingw because the port is a Windows `.exe`; the Flatpak runs
+it with Wine). It decrypts `EBOOT.BIN` with your `.rap` licence, generates the
+recompiled code, compiles it and leaves `Racing Club+.exe` + `juego/` +
+`dev_flash/`. `--keep` preserves `re/`, `src/recomp/full/` and `build-inst/`
+to rebuild faster.
 
-- Windows: `Instalar Racing Club+.exe` (interfaz gráfica) o
-  `python instalar.py --pkg ...` (consola).
-- Instrucciones: **[LEEME_INSTALADOR.md](LEEME_INSTALADOR.md)**.
+- Windows: `Instalar Racing Club+.exe` (graphical) or
+  `python instalar.py --pkg ...` (console).
+- Instructions: **[LEEME_INSTALADOR.md](LEEME_INSTALADOR.md)** (Spanish).
 
-### Compilar con `build.py`
-
-```sh
-python3 build.py                    # target recomp_boot (el juego)
-python3 build.py --target gtiport   # port nativo / visor de modelos
-python3 build.py --clean            # borra la carpeta de compilación
-```
-
-El port se compila como `.exe` de Windows con el toolchain **llvm-mingw**
-incluido (`toolchain/` o `~/.local/share/retcomm/toolchains/cmake-clang-v1/latest`)
-y CMake/Ninja. No hay build nativo de Linux: el Flatpak empaqueta ese `.exe` y
-lo ejecuta con Wine. También podés elegir el toolchain a mano:
+### Building with `build.py`
 
 ```sh
-python3 build.py --toolchain "C:\ruta\al\toolchain"
+python3 build.py                    # recomp_boot target (the game)
+python3 build.py --target gtiport   # PC port / model viewer
+python3 build.py --clean            # wipe the build directory
 ```
 
-Equivale a:
+The port is compiled as a Windows `.exe` with the bundled **llvm-mingw**
+toolchain (`toolchain/` or
+`~/.local/share/retcomm/toolchains/cmake-clang-v1/latest`) plus CMake/Ninja.
+There is no native Linux build: the Flatpak packages that `.exe` and runs it
+with Wine. You can also pick the toolchain explicitly:
+
+```sh
+python3 build.py --toolchain "C:\path\to\toolchain"
+```
+
+Equivalent to:
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target recomp_boot -j
 ```
 
-### Targets de CMake
+### CMake targets
 
-| Target | Qué es |
+| Target | What it is |
 |---|---|
-| `recomp_boot` | El juego completo. Se copia a `Racing Club+.exe`. |
-| `gtiport` | Port de PC / visor de modelos. |
-| `ep3tool` | Validador de paquetes `.ep3`. |
-| `spu_test`, `spu_diff` | Pruebas del intérprete/recompilador de SPU. |
-| `recomp_frame`, `recomp_probe`, `recomp_fmt` | Herramientas de depuración del recomp. |
-| `instalador` | Lanzador gráfico del instalador de Windows. |
+| `recomp_boot` | The full game. Copied to `Racing Club+.exe`. |
+| `gtiport` | PC port / model viewer. |
+| `ep3tool` | `.ep3` package validator. |
+| `spu_test`, `spu_diff` | SPU interpreter/recompiler tests. |
+| `recomp_frame`, `recomp_probe`, `recomp_fmt` | Recomp debugging tools. |
+| `instalador` | Graphical launcher for the Windows installer. |
 
-### Herramientas de desarrollo (Python)
+### Development tools (Python)
 
-| Script | Qué hace |
+| Script | What it does |
 |---|---|
-| `build-flatpak.py` | Empaqueta e instala el Flatpak. |
-| `build.py` | Compila con CMake. |
-| `instalar.py` | Instalador de consola (genera el recompilado). |
-| `instalador.py` | Instalador gráfico (Windows). |
-| `tools/accel_cmp.py` | Compara la aceleración del port con la del original. |
-| `tools/recomp_iter.py` | Agranda rangos traducidos hasta que el coche corre. |
-| `tools/recomp_frame_iter.py` | Añade puntos de entrada hasta que la imagen corre. |
+| `build-flatpak.py` | Packages and installs the Flatpak. |
+| `build.py` | Builds with CMake. |
+| `instalar.py` | Console installer (generates the recompiled build). |
+| `instalador.py` | Graphical installer (Windows). |
+| `tools/accel_cmp.py` | Compares the port's acceleration with the original. |
+| `tools/recomp_iter.py` | Grows translated ranges until the car runs. |
+| `tools/recomp_frame_iter.py` | Adds entry points until the frame runs. |
 
-## Ajustes del juego (`gtiport.ini`)
+## Game settings (`gtiport.ini`)
 
-El archivo se lee junto al ejecutable. `build-flatpak.py` lo deja en
-**ventana 720p/60** para el primer arranque:
+The file is read next to the executable. `build-flatpak.py` sets it to
+**720p/60 windowed** for the first launch:
 
 ```ini
 pantalla_completa=0
@@ -228,61 +231,60 @@ modo_directo=0
 filtrado_anisotropo=0
 ```
 
-| Clave | Valores | Notas |
+| Key | Values | Notes |
 |---|---|---|
-| `pantalla_completa` | 0 ventana, 1 borderless, 2 full screen | |
-| `resolucion_interna` | 1 = 720p, 2, 3 | múltiplos de 1280x720 |
-| `imagenes_por_segundo` | 60, 72, 120, 144 | 60 es lo compatible |
-| `pantalla_120hz` | 0/1 | cambia un monitor no múltiplo de 60 a 120 Hz |
-| `idioma` | 1..5 | inglés, francés, español, alemán, italiano |
-| `contador_fps` | 0/1 | fps en el título de la ventana |
+| `pantalla_completa` | 0 windowed, 1 borderless, 2 full screen | |
+| `resolucion_interna` | 1 = 720p, 2, 3 | multiples of 1280x720 |
+| `imagenes_por_segundo` | 60, 72, 120, 144 | 60 is the compatible one |
+| `pantalla_120hz` | 0/1 | switches a non-60-multiple monitor to 120 Hz |
+| `idioma` | 1..5 | English, French, Spanish, German, Italian |
+| `contador_fps` | 0/1 | fps in the window title |
 | `vsync` | 0/1 | swap interval |
 | `sonido` | 0/1 | |
-| `antialiasing` | 0/1 | FXAA del *present* |
-| `nitidez` | 0..3 | sharpen del *present* |
-| `modo_directo` | 0/1 | streaming: 60 imágenes y pantalla a 120 Hz |
+| `antialiasing` | 0/1 | FXAA on the *present* |
+| `nitidez` | 0..3 | sharpen on the *present* |
+| `modo_directo` | 0/1 | streaming: 60 images, display at 120 Hz |
 | `filtrado_anisotropo` | 0..4 | 4 = 16x |
 
-**Importante:** con `antialiasing=0` y `nitidez=0` el juego usa
-`glBlitFramebuffer` directo, que en algunas AMD/Mesa deja la ventana en
-blanco. Dejá al menos uno en 1 para forzar el *present* por shader. El
-lanzador lo corrige solo si encuentra ambos en 0.
+**Important:** with `antialiasing=0` and `nitidez=0` the game uses
+`glBlitFramebuffer` directly, which leaves the window blank on some AMD/Mesa
+drivers. Leave at least one of them at 1 to force the shader *present*. The
+launcher fixes it automatically when it finds both at 0.
 
-Después del primer arranque se cambia desde el menú **F1** del juego.
+After the first launch you can change it from the game's **F1** menu.
 
-## Gráficos
+## Graphics
 
-- El port puede dibujar con **OpenGL 4.5**, DirectX 11 o **Vulkan 1.3**. El
-  lanzador elige solo, según la GPU:
+- The port can render with **OpenGL 4.5**, DirectX 11 or **Vulkan 1.3**. The
+  launcher picks automatically based on the GPU:
   - **virtio-gpu/virgl** (VM): **OpenGL**;
-  - **GPU real**: **Vulkan** (si no está disponible, el juego vuelve solo a
-    OpenGL).
-- **Solo Wayland:** el manifiesto no expone X11 ni XWayland, el lanzador exige
-  `WAYLAND_DISPLAY` y fija el driver gráfico de Wine en wayland
-  (`HKCU\Software\Wine\Drivers\Graphics=wayland`), así que nunca prueba X11.
-- En una **VM con virtio-gpu/virgl**, además de forzar OpenGL aplica
-  `MESA_GL_VERSION_OVERRIDE=4.5` (virgl anuncia 4.3 y el juego pide 4.5
-  core) y apaga los ICDs de Vulkan: la VM no tiene Vulkan salvo que se
-  habilite Venus en QEMU.
-- **Elegir renderizador a mano:** `--env=RACING_CLUB_RENDERER=gl`, `vulkan`,
-  `d3d11` o `soft` (también se acepta `--env=RENDERER=...`). Tiene prioridad
-  sobre la elección automática y sobre la opción del menú F1.
-- **Software** (lento, pero funciona): `--env=RACING_CLUB_RENDERER=soft` o
+  - **real GPU**: **Vulkan** (falls back to OpenGL if unavailable).
+- **Wayland only:** the manifest does not expose X11 or XWayland, the launcher
+  requires `WAYLAND_DISPLAY` and sets Wine's graphics driver to wayland
+  (`HKCU\Software\Wine\Drivers\Graphics=wayland`), so it never tries X11.
+- On a **virtio-gpu/virgl VM** it also forces `MESA_GL_VERSION_OVERRIDE=4.5`
+  (virgl advertises 4.3 and the game requires 4.5 core) and disables the Vulkan
+  ICDs: the VM has no Vulkan unless Venus is enabled in QEMU.
+- **Choosing a renderer manually:** `--env=RACING_CLUB_RENDERER=gl`, `vulkan`,
+  `d3d11` or `soft` (also `--env=RENDERER=...`). It takes precedence over the
+  automatic choice and the F1 menu option.
+- **Software** (slow but works): `--env=RACING_CLUB_RENDERER=soft` or
   `--env=RACING_CLUB_SOFTWARE_GL=1`.
-- **Forzar virtio/virgl** si `/sys` no es legible: `--env=RACING_CLUB_VIRTIO=1`.
-- **Caché de shaders:** `glcache/` se borra una sola vez (el del autor es de
-  otra GPU). Si se borrara en cada arranque, todo iría lento. Forzar borrado:
-  `--env=RACING_CLUB_RESET_GLCACHE=1`. Conservar el del autor:
+- **Force virtio/virgl** if `/sys` is not readable: `--env=RACING_CLUB_VIRTIO=1`.
+- **Shader cache:** `glcache/` is deleted only once (the author's cache is from
+  another GPU). Deleting it on every launch would lose the cache regenerated
+  for your GPU and everything would be slow. Force deletion:
+  `--env=RACING_CLUB_RESET_GLCACHE=1`. Keep the author's cache:
   `--env=RACING_CLUB_KEEP_GLCACHE=1`.
 
-## Rendimiento
+## Performance
 
-El juego avanza su lógica **por imagen**. Si una imagen tarda 50-90 ms, el
-coche acelera/frena solo y el audio tironea con él. No es un problema de CPU
-(o de RAM): en una VM con `virtio-gpu`/virgl el cuello suele ser el
-**renderizador**.
+The game advances its logic **per frame**. If a frame takes 50-90 ms, the car
+accelerates/brakes by itself and the audio stutters with it. It is not a CPU
+(or RAM) problem: on a `virtio-gpu`/virgl VM the bottleneck is usually the
+**renderer**.
 
-Cómo medirlo:
+How to measure it:
 
 ```sh
 flatpak run --user \
@@ -292,25 +294,25 @@ flatpak run --user \
   io.github.nicobm.GtiClubRecomp
 ```
 
-y después:
+and then:
 
 ```sh
 grep -E '\[fps\]|\[pace\]|\[hitch\]|\[margin\]|\[slowdraw\]|\[rsxprof\]|\[rsx\] surface' \
   ~/.var/app/io.github.nicobm.GtiClubRecomp/data/racing-club/game/recomp_log.txt | tail -100
 ```
 
-Señales de que el renderizador es el límite:
+Signs that the renderer is the bottleneck:
 
-- `[fps]` por debajo de 60 de forma sostenida.
-- `[margin] ... the RSX finished up to X ms after it` con X > 16.7 ms.
-- `[pace]` con muchas imágenes de más de 25 ms.
-- `[hitch] 67 ms without a flip` repetido (4 frames de 60 Hz perdidos).
+- Sustained `[fps]` below 60.
+- `[margin] ... the RSX finished up to X ms after it` with X > 16.7 ms.
+- `[pace]` with many frames over 25 ms.
+- Repeated `[hitch] 67 ms without a flip` (4 lost 60 Hz frames).
 
-### Probar 30 fps estables
+### Try stable 30 fps
 
-Si el renderizador no llega a 60, forzar 30 Hz suele dar una experiencia
-mucho más pareja: el paso de física se escala (`60/30`) y el coche mantiene
-la velocidad correcta.
+If the renderer cannot reach 60, forcing 30 Hz usually gives a much smoother
+experience: the physics step is scaled (`60/30`) and the car keeps the correct
+speed.
 
 ```sh
 flatpak run --user \
@@ -319,94 +321,94 @@ flatpak run --user \
   io.github.nicobm.GtiClubRecomp
 ```
 
-No es 60 fps, pero deja de ir «rápido-lento-rápido». Si con 30 Hz va parejo,
-el límite es el renderizador.
+It is not 60 fps, but it stops going "fast-slow-fast". If 30 Hz is smooth, the
+renderer is the limit.
 
-### Palancas para acercarse a 60
+### Levers to get closer to 60
 
-- **Calidad del juego:** en el menú del juego buscá opciones de calidad,
-  sombras y texturas (`SelectGame_Quality_Icon`, `m_uiShadowResolution`,
-  `m_uiTextureQualityBias`). Bajarlas reduce mucho el trabajo de virgl.
-- **Pantalla:** probá `pantalla_completa=1` (borderless) o `2`, y `vsync=0`
-  en `gtiport.ini`.
-- **Pacing:** `VBLANKTIMER=1` (timer de 60 Hz en vez del vblank del host),
-  `REFRESCO=0` (no cambiar el modo de pantalla), `FLIPNOW=1` (presentar sin
-  esperar vblank; puede rasgar).
-- **Perfilado:** `RSXPROF=1` imprime `[rsxprof]` (ms/s de uploads, draws,
-  esperas del ring). `[slowdraw]` avisa cuando un frame sube muchas texturas,
-  construye streams de vértices o compila programas.
-- **Superficies:** `[rsx] surface ...` muestra los tamaños reales. Si ves
-  `2560x1440`/`5120x1440` para una salida de 1280x720, el juego está
-  renderizando con MSAA; forzar 1x o bajar la resolución interna requiere
-  recompilar el port (no hay opción en `gtiport.ini`).
-- **GPU real:** para 60 fps sostenidos en esta escena, lo más efectivo es
-  ejecutar fuera de virgl (GPU passthrough o una máquina con GPU real). El
-  autor lo corre a 60 en una GPU nativa; virgl agrega mucha latencia por
-  llamada.
+- **Game quality:** in the game menu look for quality, shadow and texture
+  options (`SelectGame_Quality_Icon`, `m_uiShadowResolution`,
+  `m_uiTextureQualityBias`). Lowering them greatly reduces virgl work.
+- **Display:** try `pantalla_completa=1` (borderless) or `2`, and `vsync=0` in
+  `gtiport.ini`.
+- **Pacing:** `VBLANKTIMER=1` (60 Hz timer instead of host vblank), `REFRESCO=0`
+  (do not change the display mode), `FLIPNOW=1` (present without waiting for
+  vblank; may tear).
+- **Profiling:** `RSXPROF=1` prints `[rsxprof]` (ms/s of uploads, draws, ring
+  waits). `[slowdraw]` warns when a frame uploads many textures, builds vertex
+  streams or compiles programs.
+- **Surfaces:** `[rsx] surface ...` shows the real sizes. If you see
+  `2560x1440`/`5120x1440` for a 1280x720 output, the game is rendering with
+  MSAA; forcing 1x or lowering the internal resolution requires recompiling the
+  port (there is no `gtiport.ini` option).
+- **Real GPU:** for sustained 60 fps in this scene, the most effective option is
+  to run outside virgl (GPU passthrough or a machine with a real GPU). The
+  author runs it at 60 on a native GPU; virgl adds a lot of per-call latency.
 
 ## Audio
 
-El juego mezcla con **MultiStream**: una tarea SPU recompilada produce bloques
-de 256 muestras que el hilo de `cellAudio` copia al ring y el port los manda a
-SDL (48 kHz estéreo float).
+The game mixes with **MultiStream**: a recompiled SPU task produces 256-sample
+blocks that the `cellAudio` thread copies into the ring and the port sends to
+SDL (48 kHz stereo float).
 
-Variables útiles:
+Useful variables:
 
-| Variable | Efecto |
+| Variable | Effect |
 |---|---|
-| `SPUS=3` o `SPUS=4` | workers de geometría (el lanzador usa `4`; el juego solo necesita 3) |
-| `SDL_AUDIO_DEVICE_SAMPLE_FRAMES=1024` / `2048` | buffer del dispositivo (el lanzador usa `1024`) |
-| `SNDWAV=1` | escribe `snd_out.f32` (PCM crudo) para diagnosticar |
-| `SNDPROF=1` | hotspots del intérprete de SPU cada 10 s |
-| `SNDTRACE=1` | traza detallada de la tarea de audio |
+| `SPUS=3` or `SPUS=4` | geometry workers (the launcher uses `4`; the game only needs 3) |
+| `SDL_AUDIO_DEVICE_SAMPLE_FRAMES=1024` / `2048` | device buffer (the launcher uses `1024`) |
+| `SNDWAV=1` | writes `snd_out.f32` (raw PCM) for diagnostics |
+| `SNDPROF=1` | SPU interpreter hotspots every 10 s |
+| `SNDTRACE=1` | detailed audio task trace |
 
-## Controles
+## Controls
 
-| Tecla / mando | Acción |
+| Key / gamepad | Action |
 |---|---|
 | Enter | START |
-| X / Espacio | Cruz |
-| Esc | Círculo |
-| Flechas | menús |
-| A / D | volante |
-| W / S | acelerar / frenar |
-| F1 | opciones del port (vídeo/audio) |
+| X / Space | Cross |
+| Esc | Circle |
+| Arrows | menus |
+| A / D | steering |
+| W / S | accelerate / brake |
+| F1 | port options (video/audio) |
 
-El mando se detecta por SDL3 (DualShock, Xbox, etc.).
+Gamepads are detected through SDL3 (DualShock, Xbox, etc.).
 
-## Solución de problemas
+## Troubleshooting
 
-### La ventana queda blanca
+### The window is blank
 
-- Asegurate de que `gtiport.ini` tenga `antialiasing=1` o `nitidez>=1`.
-- Borrá el ini del usuario para que se copie el nuevo:
+- Make sure `gtiport.ini` has `antialiasing=1` or `nitidez>=1`.
+- Delete the user's ini so the new one is copied:
 
 ```sh
 rm -f ~/.var/app/io.github.nicobm.GtiClubRecomp/data/racing-club/game/gtiport.ini
 ```
 
-### No abre ventana / `No matching GL pixel format available`
+### No window / `No matching GL pixel format available`
 
-- El Flatpak es **solo Wayland**: hace falta una sesión Wayland (no incluye
-  X11 ni XWayland).
-- En una VM, probá `--env=RACING_CLUB_VIRTIO=1`.
-- Si el host no expone 3D, usá software: `--env=RACING_CLUB_SOFTWARE_GL=1`.
+- The Flatpak is **Wayland only**: you need a Wayland session (it does not
+  include X11 or XWayland).
+- On a VM, try `--env=RACING_CLUB_VIRTIO=1`.
+- If the host exposes no 3D, use software: `--env=RACING_CLUB_SOFTWARE_GL=1`.
 
 ### `MESA: error: vdrm_device_connect failed` / `radv/amdgpu`
 
-Es ruido de Vulkan (`radv`/Venus enumeran el virtio-gpu y fallan). En modo
-virtio/virgl el lanzador ya apaga esos ICDs (`VK_DRIVER_FILES=/nonexistent`)
-y el juego usa OpenGL. Si aparece en una GPU real, es una GPU sin Vulkan 1.3:
-el juego vuelve solo a OpenGL.
+This is Vulkan noise (`radv`/Venus enumerate the virtio-gpu and fail). In
+virtio/virgl mode the launcher already disables those ICDs
+(`VK_DRIVER_FILES=/nonexistent`) and the game uses OpenGL. If it appears on a
+real GPU, it is a GPU without Vulkan 1.3: the game falls back to OpenGL on its
+own.
 
-### El audio se corta o satura
+### Audio cuts out or clips
 
-En esta build el audio suele ser un síntoma del renderizador: si los frames
-tardan, el mixer también se atrasa. Para confirmarlo, mirá sobre todo
-`[pace]`/`[margin]` (ver [Rendimiento](#rendimiento)).
+In this build audio is usually a symptom of the renderer: if frames take too
+long, the mixer falls behind too. To confirm, look mainly at
+`[pace]`/`[margin]` (see [Performance](#performance)).
 
-1. Probá `--env=SPUS=3` y `--env=SDL_AUDIO_DEVICE_SAMPLE_FRAMES=1024`.
-2. Mirá las líneas `[snd]` del log:
+1. Try `--env=SPUS=3` and `--env=SDL_AUDIO_DEVICE_SAMPLE_FRAMES=1024`.
+2. Look at the `[snd]` lines in the log:
 
 ```sh
 grep '\[snd\]' \
@@ -415,42 +417,43 @@ grep '\[snd\]' \
 
 ### Online / LAN
 
-Esta build no implementa la pila de red y el Flatpak no tiene permiso de red.
-El menú puede aparecer, pero no conecta. Ver [Estado](#estado).
+This build does not implement a network stack and the Flatpak has no network
+permission. The menu may appear, but it will not connect. See
+[Status](#status).
 
-## Estructura del repositorio
+## Repository layout
 
-| Ruta | Contenido |
+| Path | Contents |
 |---|---|
-| `src/formats/` | Lectores `.ep3`, Edge, texturas RSX/GCM. |
-| `src/game/` | Física, vehículos, colisiones del port de PC. |
-| `src/render/` | Renderizador OpenGL del port de PC. |
-| `src/recomp/` | Capa de sistema PS3 (LV2), SPU, RSX OpenGL, audio, settings. |
-| `src/tools/` | `recomp_boot`, `ep3tool`, pruebas y herramientas. |
-| `flatpak/` | Lanzador (Python), `.desktop`, icono y metainfo del Flatpak. |
-| `tools/*.py` | Ingeniería inversa, exportadores y utilidades. |
-| `build-flatpak.py` | Empaquetado e instalación del Flatpak. |
-| `build.py` | Compilación con CMake. |
-| `instalar.py` / `instalador.py` | Instalador de consola / gráfico. |
-| `prebuilt/` | Juego recompilado (ignorado por git). |
-| `docs/` | Notas de físicas, imports de PS3 y formato de UI. |
+| `src/formats/` | `.ep3`, Edge, RSX/GCM texture readers. |
+| `src/game/` | Physics, vehicles and collisions of the PC port. |
+| `src/render/` | OpenGL renderer of the PC port. |
+| `src/recomp/` | PS3 system layer (LV2), SPU, RSX OpenGL, audio, settings. |
+| `src/tools/` | `recomp_boot`, `ep3tool`, tests and tools. |
+| `flatpak/` | Launcher (Python), `.desktop`, icon and metainfo for the Flatpak. |
+| `tools/*.py` | Reverse engineering, exporters and utilities. |
+| `build-flatpak.py` | Flatpak packaging and installation. |
+| `build.py` | CMake build. |
+| `instalar.py` / `instalador.py` | Console / graphical installer. |
+| `prebuilt/` | Recompiled game (ignored by git). |
+| `docs/` | Physics notes, PS3 imports and UI format. |
 
-## Documentación
+## Documentation
 
-- [FLATPAK.md](FLATPAK.md): instalación, permisos, actualización, desinstalación.
-- [LEEME_INSTALADOR.md](LEEME_INSTALADOR.md): instalador de Windows.
-- [NOTAS_NOCHE.md](NOTAS_NOCHE.md): ingeniería inversa, RSX, SPU, rendimiento.
-- [docs/fase2_fisicas.md](docs/fase2_fisicas.md): modelo de físicas.
-- [docs/fase_recomp_imports.md](docs/fase_recomp_imports.md): imports de PS3.
-- [docs/formato_ui.md](docs/formato_ui.md): formato de la UI.
+- [FLATPAK.md](FLATPAK.md): installation, permissions, updating, uninstalling (Spanish).
+- [LEEME_INSTALADOR.md](LEEME_INSTALADOR.md): Windows installer (Spanish).
+- [NOTAS_NOCHE.md](NOTAS_NOCHE.md): reverse engineering, RSX, SPU, performance (Spanish).
+- [docs/fase2_fisicas.md](docs/fase2_fisicas.md): physics model (Spanish).
+- [docs/fase_recomp_imports.md](docs/fase_recomp_imports.md): PS3 imports (Spanish).
+- [docs/formato_ui.md](docs/formato_ui.md): UI format (Spanish).
 
-## Créditos y legal
+## Credits and legal
 
-- Recompilación original y port: **ilesraider** y colaboradores. Este
-  repositorio es un fork mantenido por **nicobm**.
-- *GTI Club + Rally Côte d'Azur* es de Konami / Sumo Digital. Este proyecto no
-  está afiliado ni patrocinado por ellos.
-- No se distribuye ningún archivo del juego. Usá tu propia copia legal.
+- Original recompilation and port: **ilesraider** and contributors. This
+  repository is a fork maintained by **nicobm**.
+- *GTI Club + Rally Côte d'Azur* is by Konami / Sumo Digital. This project is
+  not affiliated with or endorsed by them.
+- No game files are distributed. Use your own legal copy.
 - `prebuilt/`, `re/`, `capture/`, `reference/`, `src/recomp/full/`,
-  `src/recomp/gen/` y `src/recomp/spu_gen/` están ignorados por git y no deben
-  subirse.
+  `src/recomp/gen/` and `src/recomp/spu_gen/` are git-ignored and must not be
+  uploaded.
