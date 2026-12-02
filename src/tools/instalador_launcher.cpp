@@ -3,7 +3,7 @@
 #include <windows.h>
 #include <wchar.h>
 
-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdLine, int show) {
+extern "C" int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdLine, int show) {
     (void)inst; (void)prev; (void)cmdLine; (void)show;
     wchar_t dir[MAX_PATH], py[MAX_PATH], cmd[3 * MAX_PATH];
     DWORD n = GetModuleFileNameW(NULL, dir, MAX_PATH);

@@ -146,7 +146,7 @@ endif()
 
 # "Instalar Racing Club+.exe": opens the graphical installer (instalador.py) without a console window
 if(WIN32)
-  add_executable(instalador WIN32 src/tools/instalador_launcher.c)
+  add_executable(instalador WIN32 src/tools/instalador_launcher.cpp)
   set_target_properties(instalador PROPERTIES OUTPUT_NAME "Instalar Racing Club+")
   target_link_options(instalador PRIVATE -municode -static -s)
   if(EXISTS ${CMAKE_SOURCE_DIR}/assets/racing_club.ico)

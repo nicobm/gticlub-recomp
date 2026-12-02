@@ -1,6 +1,6 @@
 """Racing Club+ : graphical installer. Runs instalar.py (which does the real work) and shows its progress.
 
-Started by "Instalar Racing Club+.exe" (src/tools/instalador_launcher.c) with the Python bundled in toolchain/python,
+Started by "Instalar Racing Club+.exe" (src/tools/instalador_launcher.cpp) with the Python bundled in toolchain/python,
 or directly: pythonw instalador.py
 Three sections, one per file the user bought: the game (.pkg + its .rap licence), update 1.02 (.pkg) and the car pack
 (optional, .pkg). No emulator: the packages are extracted and the game decrypted by instalar.py (tools/ps3crypt.py).
