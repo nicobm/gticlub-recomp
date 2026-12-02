@@ -298,7 +298,7 @@ void host_report(const char* gpu) {
     std::fwrite(out.data(), 1, out.size(), f); std::fclose(f);
     const std::wstring sel = L"/select,\"" + path + L"\"";
     ShellExecuteW(nullptr, L"open", L"explorer.exe", sel.c_str(), nullptr, SW_SHOWNORMAL);
-    ShellExecuteW(nullptr, L"open", L"https://github.com/kensaiken/Racingclub/issues/new", nullptr, nullptr, SW_SHOWNORMAL);
+    ShellExecuteW(nullptr, L"open", L"https://github.com/nicobm/gticlub-recomp/issues/new", nullptr, nullptr, SW_SHOWNORMAL);
 }
 // a trophy notification: dark rounded card, a medal of the trophy's colour (rgb 0xRRGGBB), title, name, detail
 bool host_toast_bitmap(const wchar_t* title, const wchar_t* name, const wchar_t* detail, uint32_t rgb, const uint8_t* png, size_t pngSize, int w, int h, uint32_t* out) {

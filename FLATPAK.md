@@ -148,6 +148,7 @@ El manifiesto es 100 % Wayland y lo más cerrado posible:
 | `--device=dri` | GPU |
 | `--device=input` | mandos |
 | `--share=ipc` | memoria compartida |
+| `--allow=devel` | depuración con `gdb` (opcional) |
 
 Y **no** tiene:
 

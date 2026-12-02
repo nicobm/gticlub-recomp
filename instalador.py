@@ -41,7 +41,6 @@ T = {
  'where':   ['Install to', 'Installer dans', 'Instalar en', 'Installieren nach', 'Installa in'],
  'change':  ['change', 'modifier', 'cambiar', 'ändern', 'cambia'],
  'details': ['details', 'détails', 'detalles', 'Details', 'dettagli'],
- 'twitch':  ['Twitch channel', 'Chaîne Twitch', 'Canal de Twitch', 'Twitch-Kanal', 'Canale Twitch'],
  'github':  ['GitHub repository', 'Dépôt GitHub', 'Repositorio GitHub', 'GitHub-Repository', 'Repository GitHub'],
  'licence': ['licence', 'licence', 'licencia', 'Lizenz', 'licenza'],
  'nolic':   ['no .rap licence next to it: put it in the same folder', 'pas de licence .rap à côté : mettez-la dans le même dossier',
@@ -88,7 +87,7 @@ T = {
 
 # Updates: the newest release of the project on GitHub. Its asset RacingClubPlus-Update-v<x>.zip holds this folder
 # without toolchain/ (made by tools/make_update_zip.py); the installed game is then rebuilt with instalar.py --actualizar.
-RELEASES = 'https://api.github.com/repos/kensaiken/Racingclub/releases/latest'
+RELEASES = 'https://api.github.com/repos/nicobm/gticlub-recomp/releases/latest'
 def vtuple(v): return tuple(int(x) for x in re.findall(r'\d+', v)[:3])
 def check_update():
     import urllib.request
@@ -339,11 +338,10 @@ class App:
         social = tk.Frame(r, bg=WHITE)
         social.pack(fill='x', padx=26, pady=(0, 12))
         for i, (key, url, bg, act) in enumerate((
-                ('twitch', 'https://www.twitch.tv/ilesraider', '#9146FF', '#7A35E0'),
-                ('github', 'https://github.com/nicobm/gticlub-recomp', '#24292F', '#3A4048'))):
+                ('github', 'https://github.com/nicobm/gticlub-recomp', '#24292F', '#3A4048'),)):
             social.columnconfigure(i, weight=1, uniform='s')
             pill_widget(social, self.t(key), lambda u=url: os.startfile(u), font=('Segoe UI Semibold', 9), fill=rgb(bg),
-                        lip=mix(rgb(act), (0, 0, 0), 0.25), w=(W - 52 - 12) // 2, h=30, r=10).grid(row=0, column=i, padx=(0 if i == 0 else 6, 0))
+                        lip=mix(rgb(act), (0, 0, 0), 0.25), w=W - 52, h=30, r=10).grid(row=0, column=i, padx=(0, 0))
         self.logbox = tk.Text(r, height=8, font=('Consolas', 8), bg=SOFT, fg=INK, relief='flat', wrap='none')
         self.refresh()
 

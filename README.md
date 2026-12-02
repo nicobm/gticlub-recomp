@@ -132,6 +132,7 @@ The manifest is deliberately minimal:
 | `--device=dri` | GPU |
 | `--device=input` | gamepads |
 | `--share=ipc` | shared memory |
+| `--allow=devel` | debuggers/profilers (`gdb`, optional) |
 
 What it does **not** have:
 
