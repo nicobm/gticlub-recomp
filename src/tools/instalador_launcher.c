@@ -1,4 +1,4 @@
-// "Instalar Racing Club+.exe": opens the graphical installer (instalador.pyw next to this file) with the Python bundled
+// "Instalar Racing Club+.exe": opens the graphical installer (instalador.py next to this file) with the Python bundled
 // in toolchain\python, or with the system's pythonw when that folder is missing. No console window.
 #include <windows.h>
 #include <wchar.h>
@@ -12,7 +12,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdLine, int show) {
     if (slash) *slash = 0;
     swprintf(py, MAX_PATH, L"%ls\\toolchain\\python\\pythonw.exe", dir);
     if (GetFileAttributesW(py) == INVALID_FILE_ATTRIBUTES) wcscpy(py, L"pythonw.exe");
-    swprintf(cmd, 3 * MAX_PATH, L"\"%ls\" \"%ls\\instalador.pyw\"", py, dir);
+    swprintf(cmd, 3 * MAX_PATH, L"\"%ls\" \"%ls\\instalador.py\"", py, dir);
     STARTUPINFOW si = {sizeof si};
     PROCESS_INFORMATION pi;
     if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi)) {

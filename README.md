@@ -195,7 +195,7 @@ cmake --build build --target recomp_boot -j
 | `build-flatpak.py` | Empaqueta e instala el Flatpak. |
 | `build.py` | Compila con CMake. |
 | `instalar.py` | Instalador de consola (genera el recompilado). |
-| `instalador.pyw` | Instalador gráfico (Windows). |
+| `instalador.py` | Instalador gráfico (Windows). |
 | `tools/accel_cmp.py` | Compara la aceleración del port con la del original. |
 | `tools/recomp_iter.py` | Agranda rangos traducidos hasta que el coche corre. |
 | `tools/recomp_frame_iter.py` | Añade puntos de entrada hasta que la imagen corre. |
@@ -423,7 +423,7 @@ El menú puede aparecer, pero no conecta. Ver [Estado](#estado).
 | `tools/*.py` | Ingeniería inversa, exportadores y utilidades. |
 | `build-flatpak.py` | Empaquetado e instalación del Flatpak. |
 | `build.py` | Compilación con CMake. |
-| `instalar.py` / `instalador.pyw` | Instalador de consola / gráfico. |
+| `instalar.py` / `instalador.py` | Instalador de consola / gráfico. |
 | `prebuilt/` | Juego recompilado (ignorado por git). |
 | `docs/` | Notas de físicas, imports de PS3 y formato de UI. |
 

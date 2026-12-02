@@ -144,7 +144,7 @@ if(RECOMP_FULL_SRC)
   endif()
 endif()
 
-# "Instalar Racing Club+.exe": opens the graphical installer (instalador.pyw) without a console window
+# "Instalar Racing Club+.exe": opens the graphical installer (instalador.py) without a console window
 if(WIN32)
   add_executable(instalador WIN32 src/tools/instalador_launcher.c)
   set_target_properties(instalador PROPERTIES OUTPUT_NAME "Instalar Racing Club+")

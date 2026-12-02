@@ -1,5 +1,5 @@
 """Builds RacingClubPlus-Update-v<version>.zip: the installer folder without toolchain/ (the compiler the players
-already have), for the 'Update' button of the installer (instalador.pyw). Upload it as an asset of the GitHub
+already have), for the 'Update' button of the installer (instalador.py). Upload it as an asset of the GitHub
 release tagged v<version>, marked as latest (not prerelease).
 
     python tools/make_update_zip.py [output folder] [--completo previous-full-installer.zip]
@@ -26,7 +26,7 @@ def main():
     if '--completo' in args:
         i = args.index('--completo'); full = args[i + 1]; del args[i:i + 2]
     sys.argv[1:] = args
-    ver = re.search(r"^VERSION = '([^']+)'", open(os.path.join(ROOT, 'instalador.pyw'), encoding='utf-8').read(), re.M).group(1)
+    ver = re.search(r"^VERSION = '([^']+)'", open(os.path.join(ROOT, 'instalador.py'), encoding='utf-8').read(), re.M).group(1)
     out = os.path.join(sys.argv[1] if len(sys.argv) > 1 else ROOT, 'RacingClubPlus-Update-v%s.zip' % ver)
     files = subprocess.run(['git', 'ls-files'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
     files = sorted(set(f for f in files + ['tools/make_update_zip.py'] if not SKIP.match(f) and os.path.isfile(os.path.join(ROOT, f))))
