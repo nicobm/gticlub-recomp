@@ -1,8 +1,10 @@
 # Racing Club+ como Flatpak
 
 `build-flatpak.py` empaqueta el **juego ya recompilado** (`Racing Club+.exe` +
-`juego/`) en un Flatpak que lo ejecuta con **Wine**. No compila el recomp de
-nuevo, no usa RPCS3 y no necesita el toolchain de mingw.
+`juego/`) en un Flatpak que lo ejecuta con **Wine** sobre **Wayland**. El Wine
+lo aporta el runtime `org.winehq.Wine` del propio Flatpak: no se instala Wine
+en el host. No compila el recomp de nuevo, no usa RPCS3 y no necesita el
+toolchain de mingw.
 
 El paquete del recompilado incluye:
 

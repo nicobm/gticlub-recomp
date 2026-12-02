@@ -7,10 +7,10 @@ Uso:
   python build.py --build-dir build-test --target recomp_test
   python build.py --toolchain "C:\\ruta\\toolchain"
 
-En Windows usa el toolchain incluido (toolchain/ o
-~/.local/share/retcomm/toolchains/cmake-clang-v1/latest) con clang de
-llvm-mingw y CMake/Ninja. En Linux usa CMake del sistema y los compiladores
-que encuentre (clang o gcc), salvo que le pases --toolchain.
+El port es un .exe de Windows: se compila con el toolchain llvm-mingw
+incluido (toolchain/ o ~/.local/share/retcomm/toolchains/cmake-clang-v1/latest)
+y después el Flatpak lo ejecuta con Wine sobre Wayland. No hay build nativo
+de Linux; --toolchain permite indicar otra copia del mismo toolchain.
 
 El juego necesita los fuentes recompilados del EBOOT.elf
 (src/recomp/full/, src/recomp/gen/, src/recomp/spu_gen/). Si faltan, el
@@ -85,30 +85,24 @@ def main():
     os.makedirs(build_dir, exist_ok=True)
 
     env = build_env(tc)
-    if tc:
-        cmake = tool(tc, "cmake")
-        if not os.path.exists(cmake):
-            fail("falta cmake en %s" % cmake)
-    else:
-        cmake = shutil.which("cmake")
-        if not cmake:
-            fail("no encuentro cmake. Instalalo o pasá --toolchain con el toolchain incluido.")
+    if not tc:
+        fail("no encuentro el toolchain llvm-mingw (carpeta toolchain/ o "
+             "--toolchain). El port es un .exe de Windows y se compila con ese "
+             "toolchain; el Flatpak solo empaqueta el resultado.")
+    cmake = tool(tc, "cmake")
+    if not os.path.exists(cmake):
+        fail("falta cmake en %s" % cmake)
 
     configure = [cmake, "-S", ROOT, "-B", build_dir, "-G", "Ninja",
-                 "-DCMAKE_BUILD_TYPE=" + ("Debug" if a.debug else "Release")]
-    if tc:
-        # Windows: rutas completas al clang de llvm-mingw y las dependencias
-        # (SDL3, zlib) del toolchain incluido.
-        configure += [
-            "-DCMAKE_C_COMPILER=" + tool(tc, "clang"),
-            "-DCMAKE_CXX_COMPILER=" + tool(tc, "clang++"),
-            "-DCMAKE_MAKE_PROGRAM=" + tool(tc, "ninja"),
-            "-DCMAKE_PREFIX_PATH=" + os.path.join(tc, "deps").replace("\\", "/"),
-        ]
-    elif shutil.which("clang") and shutil.which("clang++"):
-        configure += ["-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++"]
+                 "-DCMAKE_BUILD_TYPE=" + ("Debug" if a.debug else "Release"),
+                 # Rutas completas al clang de llvm-mingw y las dependencias
+                 # (SDL3, zlib) del toolchain incluido.
+                 "-DCMAKE_C_COMPILER=" + tool(tc, "clang"),
+                 "-DCMAKE_CXX_COMPILER=" + tool(tc, "clang++"),
+                 "-DCMAKE_MAKE_PROGRAM=" + tool(tc, "ninja"),
+                 "-DCMAKE_PREFIX_PATH=" + os.path.join(tc, "deps").replace("\\", "/")]
 
-    print("Configurando (%s)..." % ("toolchain " + tc if tc else "compilador del sistema"), flush=True)
+    print("Configurando con el toolchain %s..." % tc, flush=True)
     r = subprocess.run(configure, cwd=ROOT, env=env)
     if r.returncode != 0:
         fail("la configuración de CMake ha fallado.")

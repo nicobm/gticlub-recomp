@@ -5,6 +5,11 @@ código de la PS3 se traduce a C++ y se ejecuta de forma nativa, con un
 renderizador **OpenGL** propio para la RSX y audio emulado en hilos del host.
 No usa RPCS3 para jugar.
 
+**Cómo se ejecuta:** el resultado es un ejecutable de Windows
+(`Racing Club+.exe`). El Flatpak lo ejecuta con el **Wine que aporta su propio
+runtime** (`org.winehq.Wine`), **100 % Wayland**. No hace falta Windows ni
+instalar Wine en el host: la única vía soportada de distribución es el Flatpak.
+
 **Este repositorio no incluye ningún archivo del juego.** Necesitás tu propia
 copia (`EBOOT.BIN`/`EBOOT.elf` y `USRDIR/data`) o un paquete ya recompilado.
 No redistribuyas `prebuilt/`, `re/`, `capture/`, `src/recomp/full/` ni los
@@ -18,7 +23,7 @@ datos extraídos del juego.
 ## Índice
 
 - [Estado](#estado)
-- [Flatpak (recomendado)](#flatpak-recomendado)
+- [Flatpak (única vía)](#flatpak-única-vía)
 - [Sandbox del Flatpak](#sandbox-del-flatpak)
 - [Compilar desde el código](#compilar-desde-el-código)
 - [Ajustes del juego](#ajustes-del-juego-gtiportini)
@@ -37,8 +42,9 @@ datos extraídos del juego.
 - **Online/LAN:** esta build no trae pila de red. El menú existe, pero
   `socket()` falla y `sceNpManagerGetStatus` responde «offline». El Flatpak
   además se compila **sin red** (ver [sandbox](#sandbox-del-flatpak)).
-- **Flatpak + Wine:** vía recomendada para Linux. `build-flatpak.py` empaqueta
-  el `Racing Club+.exe` ya recompilado.
+- **Flatpak + Wine:** única vía soportada. `build-flatpak.py` empaqueta
+  el `Racing Club+.exe` ya recompilado; Wine viene del runtime
+  `org.winehq.Wine` del Flatpak, no del host.
 - **Audio:** el mixer MultiStream corre recompilado en un hilo aparte.
 - **Gráficos:** solo Wayland. Wine usa su driver Wayland nativo; el Flatpak no
   expone X11. El lanzador elige **OpenGL** en una VM con `virtio-gpu`/virgl y
@@ -47,7 +53,7 @@ datos extraídos del juego.
 - **Herramientas:** todo el tooling es **Python 3**. No hay `.bat`, `.sh`,
   `make` ni otros lenguajes de script: el juego es C++ y el resto Python.
 
-## Flatpak (recomendado)
+## Flatpak (única vía)
 
 Requisitos:
 
@@ -144,10 +150,12 @@ El juego completo (`Racing Club+.exe`) se compila como el target
 `EBOOT.elf`, que **no están en el repositorio** porque son datos derivados del
 juego (`src/recomp/full/`, `src/recomp/gen/`, `src/recomp/spu_gen/`).
 
-La vía oficial es el instalador: descifra el `EBOOT.BIN` con tu licencia
-`.rap`, genera el código recompilado, compila y deja `Racing Club+.exe` +
-`juego/` + `dev_flash/`. `--keep` conserva `re/`, `src/recomp/full/` y
-`build-inst/` para recompilar más rápido.
+La vía para generar el recompilado desde tu copia es el instalador (compila
+con mingw porque el port es un `.exe` de Windows; el Flatpak lo ejecuta con
+Wine). Descifra el `EBOOT.BIN` con tu licencia `.rap`, genera el código
+recompilado, compila y deja `Racing Club+.exe` + `juego/` + `dev_flash/`.
+`--keep` conserva `re/`, `src/recomp/full/` y `build-inst/` para recompilar
+más rápido.
 
 - Windows: `Instalar Racing Club+.exe` (interfaz gráfica) o
   `python instalar.py --pkg ...` (consola).
@@ -161,10 +169,10 @@ python3 build.py --target gtiport   # port nativo / visor de modelos
 python3 build.py --clean            # borra la carpeta de compilación
 ```
 
-En Windows usa el toolchain incluido (`toolchain/` o
-`~/.local/share/retcomm/toolchains/cmake-clang-v1/latest`) con clang de
-llvm-mingw, CMake y Ninja. En Linux usa CMake del sistema. También podés
-elegir el toolchain a mano:
+El port se compila como `.exe` de Windows con el toolchain **llvm-mingw**
+incluido (`toolchain/` o `~/.local/share/retcomm/toolchains/cmake-clang-v1/latest`)
+y CMake/Ninja. No hay build nativo de Linux: el Flatpak empaqueta ese `.exe` y
+lo ejecuta con Wine. También podés elegir el toolchain a mano:
 
 ```sh
 python3 build.py --toolchain "C:\ruta\al\toolchain"
@@ -182,7 +190,7 @@ cmake --build build --target recomp_boot -j
 | Target | Qué es |
 |---|---|
 | `recomp_boot` | El juego completo. Se copia a `Racing Club+.exe`. |
-| `gtiport` | Port nativo / visor de modelos. |
+| `gtiport` | Port de PC / visor de modelos. |
 | `ep3tool` | Validador de paquetes `.ep3`. |
 | `spu_test`, `spu_diff` | Pruebas del intérprete/recompilador de SPU. |
 | `recomp_frame`, `recomp_probe`, `recomp_fmt` | Herramientas de depuración del recomp. |
@@ -415,8 +423,8 @@ El menú puede aparecer, pero no conecta. Ver [Estado](#estado).
 | Ruta | Contenido |
 |---|---|
 | `src/formats/` | Lectores `.ep3`, Edge, texturas RSX/GCM. |
-| `src/game/` | Física, vehículos, colisiones del port nativo. |
-| `src/render/` | Renderizador OpenGL del port nativo. |
+| `src/game/` | Física, vehículos, colisiones del port de PC. |
+| `src/render/` | Renderizador OpenGL del port de PC. |
 | `src/recomp/` | Capa de sistema PS3 (LV2), SPU, RSX OpenGL, audio, settings. |
 | `src/tools/` | `recomp_boot`, `ep3tool`, pruebas y herramientas. |
 | `flatpak/` | Lanzador (Python), `.desktop`, icono y metainfo del Flatpak. |
