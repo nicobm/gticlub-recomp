@@ -14,7 +14,7 @@ de Linux; --toolchain permite indicar otra copia del mismo toolchain.
 
 El juego necesita los fuentes recompilados del EBOOT.elf
 (src/recomp/full/, src/recomp/gen/, src/recomp/spu_gen/). Si faltan, el
-target recomp_boot no existe: usá el instalador (instalar.py) para generarlos.
+target recomp_boot no existe: generalos con las herramientas de tools/.
 """
 import argparse
 import os

@@ -153,16 +153,10 @@ generate it you need the recompiled sources from `EBOOT.elf`, which are **not
 in the repository** because they are data derived from the game
 (`src/recomp/full/`, `src/recomp/gen/`, `src/recomp/spu_gen/`).
 
-The way to generate the recompiled build from your own copy is the installer
-(it compiles with mingw because the port is a Windows `.exe`; the Flatpak runs
-it with Wine). It decrypts `EBOOT.BIN` with your `.rap` licence, generates the
-recompiled code, compiles it and leaves `Racing Club+.exe` + `juego/` +
-`dev_flash/`. `--keep` preserves `re/`, `src/recomp/full/` and `build-inst/`
-to rebuild faster.
-
-- Windows: `Instalar Racing Club+.exe` (graphical) or
-  `python instalar.py --pkg ...` (console).
-- Instructions: **[LEEME_INSTALADOR.md](LEEME_INSTALADOR.md)** (Spanish).
+This fork does not ship the Windows installer that used to generate those
+sources: the supported path is to package an **already recompiled build** with
+`build-flatpak.py`. The reverse-engineering utilities that produce the
+recompiled code stay in `tools/`.
 
 ### Building with `build.py`
 
@@ -179,7 +173,7 @@ There is no native Linux build: the Flatpak packages that `.exe` and runs it
 with Wine. You can also pick the toolchain explicitly:
 
 ```sh
-python3 build.py --toolchain "C:\path\to\toolchain"
+python3 build.py --toolchain /path/to/toolchain
 ```
 
 Equivalent to:
@@ -198,7 +192,6 @@ cmake --build build --target recomp_boot -j
 | `ep3tool` | `.ep3` package validator. |
 | `spu_test`, `spu_diff` | SPU interpreter/recompiler tests. |
 | `recomp_frame`, `recomp_probe`, `recomp_fmt` | Recomp debugging tools. |
-| `instalador` | Graphical launcher for the Windows installer. |
 
 ### Development tools (Python)
 
@@ -206,8 +199,6 @@ cmake --build build --target recomp_boot -j
 |---|---|
 | `build-flatpak.py` | Packages and installs the Flatpak. |
 | `build.py` | Builds with CMake. |
-| `instalar.py` | Console installer (generates the recompiled build). |
-| `instalador.py` | Graphical installer (Windows). |
 | `tools/accel_cmp.py` | Compares the port's acceleration with the original. |
 | `tools/recomp_iter.py` | Grows translated ranges until the car runs. |
 | `tools/recomp_frame_iter.py` | Adds entry points until the frame runs. |
@@ -435,14 +426,12 @@ permission. The menu may appear, but it will not connect. See
 | `tools/*.py` | Reverse engineering, exporters and utilities. |
 | `build-flatpak.py` | Flatpak packaging and installation. |
 | `build.py` | CMake build. |
-| `instalar.py` / `instalador.py` | Console / graphical installer. |
 | `prebuilt/` | Recompiled game (ignored by git). |
 | `docs/` | Physics notes, PS3 imports and UI format. |
 
 ## Documentation
 
 - [FLATPAK.md](FLATPAK.md): installation, permissions, updating, uninstalling (Spanish).
-- [LEEME_INSTALADOR.md](LEEME_INSTALADOR.md): Windows installer (Spanish).
 - [NOTAS_NOCHE.md](NOTAS_NOCHE.md): reverse engineering, RSX, SPU, performance (Spanish).
 - [docs/fase2_fisicas.md](docs/fase2_fisicas.md): physics model (Spanish).
 - [docs/fase_recomp_imports.md](docs/fase_recomp_imports.md): PS3 imports (Spanish).

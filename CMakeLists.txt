@@ -144,16 +144,6 @@ if(RECOMP_FULL_SRC)
   endif()
 endif()
 
-# "Instalar Racing Club+.exe": opens the graphical installer (instalador.py) without a console window
-if(WIN32)
-  add_executable(instalador WIN32 src/tools/instalador_launcher.cpp)
-  set_target_properties(instalador PROPERTIES OUTPUT_NAME "Instalar Racing Club+")
-  target_link_options(instalador PRIVATE -municode -static -s)
-  if(EXISTS ${CMAKE_SOURCE_DIR}/assets/racing_club.ico)
-    target_sources(instalador PRIVATE src/tools/instalador_launcher.rc)
-  endif()
-endif()
-
 # ATRAC3 decoder test: decodes a .msa to float32 (compare with a reference decode)
 add_executable(atrac3_test src/tools/atrac3_test.cpp src/recomp/atrac3.cpp)
 target_include_directories(atrac3_test PRIVATE src)
