@@ -126,14 +126,14 @@ def main():
     data_home = DATA_HOME
     os.environ["WINEPREFIX"] = os.path.join(data_home, "wineprefix")
     os.environ["WINEARCH"] = "win64"
-    os.environ["WINEDEBUG"] = os.environ.get("RACING_CLUB_WINEDEBUG", "-all")
+    os.environ["WINEDEBUG"] = os.environ.get("RACING_CLUB_WINEDEBUG") or "-all"
 
     # El juego usa 3 SPUs; 4 workers dejan CPU libre para el mixer MultiStream
     # y reducen los cortes de audio. El buffer del dispositivo da margen a los
     # tirones del host (1024 frames ≈ 21 ms a 48 kHz).
-    os.environ["SPUS"] = os.environ.get("SPUS", "4")
+    os.environ["SPUS"] = os.environ.get("SPUS") or "4"
     os.environ["SDL_AUDIO_DEVICE_SAMPLE_FRAMES"] = os.environ.get(
-        "SDL_AUDIO_DEVICE_SAMPLE_FRAMES", "1024")
+        "SDL_AUDIO_DEVICE_SAMPLE_FRAMES") or "1024"
 
     # ---- Renderizador ----
     # El port puede dibujar con OpenGL, DirectX 11 o Vulkan. En una VM con
@@ -165,7 +165,8 @@ def main():
         for key in ("MESA_LOADER_DRIVER_OVERRIDE", "GALLIUM_DRIVER", "LIBGL_ALWAYS_SOFTWARE"):
             os.environ.pop(key, None)
         if is_virtio:
-            os.environ.setdefault("MESA_GL_VERSION_OVERRIDE", "4.5")
+            if not os.environ.get("MESA_GL_VERSION_OVERRIDE"):
+                os.environ["MESA_GL_VERSION_OVERRIDE"] = "4.5"
             # En una VM virtio solo hay Vulkan si el host habilita Venus en
             # QEMU. Apagamos los ICDs para que nada intente enumerarlo.
             os.environ.setdefault("VK_DRIVER_FILES", "/nonexistent")
@@ -216,7 +217,7 @@ def main():
         overrides = "mscoree=d;mshtml=d"
     else:
         overrides = "mscoree=d;mshtml=d;winevulkan=d;vulkan-1=d"
-    os.environ["WINEDLLOVERRIDES"] = os.environ.get("RACING_CLUB_WINEDLLOVERRIDES", overrides)
+    os.environ["WINEDLLOVERRIDES"] = os.environ.get("RACING_CLUB_WINEDLLOVERRIDES") or overrides
 
     wine = "/app/bin/wine" if os.access("/app/bin/wine", os.X_OK) else "wine"
     wineboot = "/app/bin/wineboot" if os.access("/app/bin/wineboot", os.X_OK) else "wineboot"
