@@ -1,43 +1,59 @@
-<p align="center"><img src="assets/banner_racing_club.png" alt="Racing Club+" width="100%"></p>
-
-<p align="center"><a href="https://www.patreon.com/ilesraider/posts/racing-club-175397772"><b>❤️ Patreon: el apoyo se destina al mantenimiento del servidor online. Descarga allí el instalador / Patreon support goes to the upkeep of the online server. Download the installer there</b></a></p>
-
 # GTI Club+ para PC (recompilación nativa)
 
-Recompilación para PC de *GTI Club + Rally Côte d'Azur* (PS3, `NPEB00060`):
-el código de la PS3 se traduce a C++ y se ejecuta de forma nativa, con un
+Recompilación para PC de *GTI Club + Rally Côte d'Azur* (PS3, `NPEB00060`): el
+código de la PS3 se traduce a C++ y se ejecuta de forma nativa, con un
 renderizador **OpenGL** propio para la RSX y audio emulado en hilos del host.
 No usa RPCS3 para jugar.
 
-**El repositorio no incluye ningún archivo del juego.** Necesitás tu propia
-copia (`EBOOT.BIN`/`EBOOT.elf` y `USRDIR/data`) o el paquete ya compilado que
-el autor publica en Patreon. No redistribuyas `prebuilt/`, `re/`, `capture/`,
-`src/recomp/full/` ni los datos extraídos del juego.
+**Este repositorio no incluye ningún archivo del juego.** Necesitás tu propia
+copia (`EBOOT.BIN`/`EBOOT.elf` y `USRDIR/data`) o un paquete ya recompilado.
+No redistribuyas `prebuilt/`, `re/`, `capture/`, `src/recomp/full/` ni los
+datos extraídos del juego.
+
+> **Fork.** Este proyecto parte del trabajo de recompilación original de
+> ilesraider y colaboradores. Acá se mantiene el port, el empaquetado para
+> Linux y las herramientas. Repositorio:
+> [nicobm/gticlub-recomp](https://github.com/nicobm/gticlub-recomp).
+
+## Índice
+
+- [Estado](#estado)
+- [Flatpak (recomendado)](#flatpak-recomendado)
+- [Sandbox del Flatpak](#sandbox-del-flatpak)
+- [Compilar desde el código](#compilar-desde-el-código)
+- [Ajustes del juego](#ajustes-del-juego-gtiportini)
+- [Gráficos](#gráficos)
+- [Rendimiento](#rendimiento)
+- [Audio](#audio)
+- [Controles](#controles)
+- [Solución de problemas](#solución-de-problemas)
+- [Estructura del repositorio](#estructura-del-repositorio)
+- [Documentación](#documentación)
+- [Créditos y legal](#créditos-y-legal)
 
 ## Estado
 
 - **Offline:** jugable (menú, selección de coche, carreras, repeticiones).
-- **Online/LAN:** no implementado en esta build. El juego muestra el menú de
-  red/PSN, pero el port no tiene pila de red: `socket()` falla y
-  `sceNpManagerGetStatus` responde “offline”. Cambiar una IP no conecta nada.
-- **Flatpak + Wine:** es la vía recomendada para Linux y la que usa este
-  repositorio (`build-game-flatpak.sh`). Empaqueta el `Racing Club+.exe` ya
-  compilado.
-- **Audio:** el mixer MultiStream corre recompilado en un hilo aparte. En
-  una VM/virgl el límite suele ser el renderizador, no el audio: si los
-  frames tardan, el coche y el audio avanzan a tirones (ver
-  [Rendimiento](#rendimiento)).
-- **Gráficos:** solo Wayland (Wine usa su driver Wayland nativo; el Flatpak
-  no expone X11). El lanzador elige el renderizador: **OpenGL** en una VM con
-  `virtio-gpu`/virgl y **Vulkan** en una GPU real (con vuelta automática a
-  OpenGL si Vulkan no está disponible).
+- **Online/LAN:** esta build no trae pila de red. El menú existe, pero
+  `socket()` falla y `sceNpManagerGetStatus` responde «offline». El Flatpak
+  además se compila **sin red** (ver [sandbox](#sandbox-del-flatpak)).
+- **Flatpak + Wine:** vía recomendada para Linux. `build-flatpak.py` empaqueta
+  el `Racing Club+.exe` ya recompilado.
+- **Audio:** el mixer MultiStream corre recompilado en un hilo aparte.
+- **Gráficos:** solo Wayland. Wine usa su driver Wayland nativo; el Flatpak no
+  expone X11. El lanzador elige **OpenGL** en una VM con `virtio-gpu`/virgl y
+  **Vulkan** en una GPU real (con vuelta automática a OpenGL si Vulkan no está
+  disponible).
+- **Herramientas:** todo el tooling es **Python 3**. No hay `.bat`, `.sh`,
+  `make` ni otros lenguajes de script: el juego es C++ y el resto Python.
 
-## Camino rápido (Flatpak, recomendado)
+## Flatpak (recomendado)
 
 Requisitos:
 
-- Tu paquete de Patreon: `Racing Club+ Instalador.zip`.
-- `flatpak` y `flatpak-builder` en el host, o Toolbox: si faltan, el script
+- Un paquete con el juego **ya recompilado** (`Racing Club+.exe` + `juego/`),
+  por ejemplo `Racing Club+ Instalador.zip`, o la carpeta `Racing Club+`.
+- `flatpak` y `flatpak-builder` en el host, o Toolbox. Si faltan, el script
   entra (o crea) el contenedor `gticlub-recomp` y los instala dentro con
   `sudo dnf`. Sin Toolbox solo imprime el comando del gestor de paquetes.
 - Runtimes de usuario: `org.freedesktop.Platform//26.08`,
@@ -45,26 +61,27 @@ Requisitos:
   los instala en el usuario si faltan.
 
 ```sh
-cd ~/Proyectos/gti
-bash build-game-flatpak.sh
+git clone https://github.com/nicobm/gticlub-recomp
+cd gticlub-recomp
+python3 build-flatpak.py
 flatpak run --user io.github.nicobm.GtiClubRecomp
 ```
 
 Si el zip no está en `~/Descargas` o `~/Documentos`, pasá la ruta:
 
 ```sh
-bash build-game-flatpak.sh "/ruta/Racing Club+ Instalador.zip"
+python3 build-flatpak.py "/ruta/Racing Club+ Instalador.zip"
 ```
 
 El `.rar`/`.zip` del ROM es opcional y se puede pasar en cualquier orden:
 
 ```sh
-bash build-game-flatpak.sh "/ruta/Racing Club+ Instalador.zip" "/ruta/GTI Club....rar"
+python3 build-flatpak.py "/ruta/Racing Club+ Instalador.zip" "/ruta/GTI Club...rar"
 ```
 
-El script:
+Qué hace `build-flatpak.py`:
 
-1. Clasifica los argumentos (paquete de Patreon / ROM).
+1. Clasifica los argumentos (zip del recompilado / ROM).
 2. Extrae `Racing Club+/` a `prebuilt/` (ignorado por git).
 3. Verifica `Racing Club+.exe`, `juego/EBOOT.elf` (SHA1 oficial), `data` y
    `shadercache`.
@@ -76,7 +93,11 @@ El script:
 `flatpak-builder` puede separar símbolos de depuración en
 `io.github.nicobm.GtiClubRecomp.Debug`. No hace falta para jugar: el script no
 lo instala y quita el que haya dejado un build anterior. Usá `--debug` si lo
-querés para `gdb`.
+querés para `gdb`:
+
+```sh
+python3 build-flatpak.py --debug
+```
 
 La primera ejecución copia el juego (~440 MB) a:
 
@@ -92,6 +113,30 @@ y crea el prefijo de Wine en:
 
 Más detalles de permisos, actualización y desinstalación: **[FLATPAK.md](FLATPAK.md)**.
 
+## Sandbox del Flatpak
+
+El manifiesto es deliberadamente mínimo:
+
+| Permiso | Para qué |
+|---|---|
+| `--socket=wayland` | pantalla (no hay X11 ni XWayland) |
+| `--socket=pulseaudio` | sonido |
+| `--device=dri` | GPU |
+| `--device=input` | mandos |
+| `--share=ipc` | memoria compartida |
+
+Lo que **no** tiene:
+
+- `--share=network`: sin red. El juego no puede abrir sockets ni conectar
+  online; encaja con que esta build no implemente la pila de red.
+- `--filesystem=home`: no ve tu carpeta personal (`~/Documentos`,
+  `~/Descargas`, etc.).
+- `--filesystem=host` (ni el resto de rutas del host): `--nofilesystem=host`
+  lo deja explícito.
+
+El juego solo escribe en su propio directorio de datos
+(`~/.var/app/io.github.nicobm.GtiClubRecomp`), que Flatpak permite siempre.
+
 ## Compilar desde el código
 
 El juego completo (`Racing Club+.exe`) se compila como el target
@@ -99,47 +144,66 @@ El juego completo (`Racing Club+.exe`) se compila como el target
 `EBOOT.elf`, que **no están en el repositorio** porque son datos derivados del
 juego (`src/recomp/full/`, `src/recomp/gen/`, `src/recomp/spu_gen/`).
 
-La vía oficial es el instalador de Patreon:
+La vía oficial es el instalador: descifra el `EBOOT.BIN` con tu licencia
+`.rap`, genera el código recompilado, compila y deja `Racing Club+.exe` +
+`juego/` + `dev_flash/`. `--keep` conserva `re/`, `src/recomp/full/` y
+`build-inst/` para recompilar más rápido.
 
-- Windows: `Instalar Racing Club+.exe` (o `python instalar.py --rpcs3 ...`),
-  con el toolchain incluido en el paquete.
-- El instalador descifra el `EBOOT.BIN`, genera el código recompilado, compila
-  y deja `Racing Club+.exe` + `juego/` + `dev_flash/`.
-- `--keep` conserva `re/`, `src/recomp/full/` y `build-inst/` para recompilar
-  más rápido.
+- Windows: `Instalar Racing Club+.exe` (interfaz gráfica) o
+  `python instalar.py --pkg ...` (consola).
+- Instrucciones: **[LEEME_INSTALADOR.md](LEEME_INSTALADOR.md)**.
 
-Instrucciones del instalador: **[LEEME_INSTALADOR.md](LEEME_INSTALADOR.md)**.
+### Compilar con `build.py`
+
+```sh
+python3 build.py                    # target recomp_boot (el juego)
+python3 build.py --target gtiport   # port nativo / visor de modelos
+python3 build.py --clean            # borra la carpeta de compilación
+```
+
+En Windows usa el toolchain incluido (`toolchain/` o
+`~/.local/share/retcomm/toolchains/cmake-clang-v1/latest`) con clang de
+llvm-mingw, CMake y Ninja. En Linux usa CMake del sistema. También podés
+elegir el toolchain a mano:
+
+```sh
+python3 build.py --toolchain "C:\ruta\al\toolchain"
+```
+
+Equivale a:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target recomp_boot -j
+```
 
 ### Targets de CMake
 
 | Target | Qué es |
 |---|---|
 | `recomp_boot` | El juego completo. Se copia a `Racing Club+.exe`. |
-| `gtiport` | Port nativo / visor de modelos (el “Hito 1”). |
+| `gtiport` | Port nativo / visor de modelos. |
 | `ep3tool` | Validador de paquetes `.ep3`. |
 | `spu_test`, `spu_diff` | Pruebas del intérprete/recompilador de SPU. |
 | `recomp_frame`, `recomp_probe`, `recomp_fmt` | Herramientas de depuración del recomp. |
 | `instalador` | Lanzador gráfico del instalador de Windows. |
 
-En Windows con el toolchain del paquete:
+### Herramientas de desarrollo (Python)
 
-```bat
-build.bat
-```
-
-o, si ya tenés los fuentes generados:
-
-```bat
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
-  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ ^
-  -DCMAKE_PREFIX_PATH="%USERPROFILE%\.local\share\retcomm\toolchains\cmake-clang-v1\latest\deps"
-cmake --build build --target recomp_boot
-```
+| Script | Qué hace |
+|---|---|
+| `build-flatpak.py` | Empaqueta e instala el Flatpak. |
+| `build.py` | Compila con CMake. |
+| `instalar.py` | Instalador de consola (genera el recompilado). |
+| `instalador.pyw` | Instalador gráfico (Windows). |
+| `tools/accel_cmp.py` | Compara la aceleración del port con la del original. |
+| `tools/recomp_iter.py` | Agranda rangos traducidos hasta que el coche corre. |
+| `tools/recomp_frame_iter.py` | Añade puntos de entrada hasta que la imagen corre. |
 
 ## Ajustes del juego (`gtiport.ini`)
 
-El archivo se lee junto al ejecutable. El script lo deja en **ventana
-720p/60** para el primer arranque:
+El archivo se lee junto al ejecutable. `build-flatpak.py` lo deja en
+**ventana 720p/60** para el primer arranque:
 
 ```ini
 pantalla_completa=0
@@ -185,8 +249,8 @@ Después del primer arranque se cambia desde el menú **F1** del juego.
   - **virtio-gpu/virgl** (VM): **OpenGL**;
   - **GPU real**: **Vulkan** (si no está disponible, el juego vuelve solo a
     OpenGL).
-- **Solo Wayland:** el manifiesto no expone X11 ni XWayland, el lanzador
-  exige `WAYLAND_DISPLAY` y fija el driver gráfico de Wine en wayland
+- **Solo Wayland:** el manifiesto no expone X11 ni XWayland, el lanzador exige
+  `WAYLAND_DISPLAY` y fija el driver gráfico de Wine en wayland
   (`HKCU\Software\Wine\Drivers\Graphics=wayland`), así que nunca prueba X11.
 - En una **VM con virtio-gpu/virgl**, además de forzar OpenGL aplica
   `MESA_GL_VERSION_OVERRIDE=4.5` (virgl anuncia 4.3 y el juego pide 4.5
@@ -247,7 +311,7 @@ flatpak run --user \
   io.github.nicobm.GtiClubRecomp
 ```
 
-No es 60 fps, pero deja de ir “rápido-lento-rápido”. Si con 30 Hz va parejo,
+No es 60 fps, pero deja de ir «rápido-lento-rápido». Si con 30 Hz va parejo,
 el límite es el renderizador.
 
 ### Palancas para acercarse a 60
@@ -315,8 +379,8 @@ rm -f ~/.var/app/io.github.nicobm.GtiClubRecomp/data/racing-club/game/gtiport.in
 
 ### No abre ventana / `No matching GL pixel format available`
 
-- El Flatpak es **solo Wayland**: hace falta una sesión Wayland (ya no
-  incluye X11 ni XWayland).
+- El Flatpak es **solo Wayland**: hace falta una sesión Wayland (no incluye
+  X11 ni XWayland).
 - En una VM, probá `--env=RACING_CLUB_VIRTIO=1`.
 - Si el host no expone 3D, usá software: `--env=RACING_CLUB_SOFTWARE_GL=1`.
 
@@ -343,8 +407,8 @@ grep '\[snd\]' \
 
 ### Online / LAN
 
-No está implementado en esta build. El menú puede aparecer, pero no conecta.
-Ver [Estado](#estado).
+Esta build no implementa la pila de red y el Flatpak no tiene permiso de red.
+El menú puede aparecer, pero no conecta. Ver [Estado](#estado).
 
 ## Estructura del repositorio
 
@@ -355,16 +419,18 @@ Ver [Estado](#estado).
 | `src/render/` | Renderizador OpenGL del port nativo. |
 | `src/recomp/` | Capa de sistema PS3 (LV2), SPU, RSX OpenGL, audio, settings. |
 | `src/tools/` | `recomp_boot`, `ep3tool`, pruebas y herramientas. |
-| `flatpak/` | Lanzador, `.desktop`, icono y metainfo del Flatpak. |
+| `flatpak/` | Lanzador (Python), `.desktop`, icono y metainfo del Flatpak. |
 | `tools/*.py` | Ingeniería inversa, exportadores y utilidades. |
-| `build-game-flatpak.sh` | Empaquetado e instalación del Flatpak. |
-| `prebuilt/` | Juego extraído del paquete de Patreon (ignorado por git). |
+| `build-flatpak.py` | Empaquetado e instalación del Flatpak. |
+| `build.py` | Compilación con CMake. |
+| `instalar.py` / `instalador.pyw` | Instalador de consola / gráfico. |
+| `prebuilt/` | Juego recompilado (ignorado por git). |
 | `docs/` | Notas de físicas, imports de PS3 y formato de UI. |
 
 ## Documentación
 
 - [FLATPAK.md](FLATPAK.md): instalación, permisos, actualización, desinstalación.
-- [LEEME_INSTALADOR.md](LEEME_INSTALADOR.md): instalador de Patreon/Windows.
+- [LEEME_INSTALADOR.md](LEEME_INSTALADOR.md): instalador de Windows.
 - [NOTAS_NOCHE.md](NOTAS_NOCHE.md): ingeniería inversa, RSX, SPU, rendimiento.
 - [docs/fase2_fisicas.md](docs/fase2_fisicas.md): modelo de físicas.
 - [docs/fase_recomp_imports.md](docs/fase_recomp_imports.md): imports de PS3.
@@ -372,8 +438,8 @@ Ver [Estado](#estado).
 
 ## Créditos y legal
 
-- Recompilación y port: **ilesraider** y colaboradores. Apoyá el proyecto en
-  [Patreon](https://www.patreon.com/ilesraider/posts/racing-club-175397772).
+- Recompilación original y port: **ilesraider** y colaboradores. Este
+  repositorio es un fork mantenido por **nicobm**.
 - *GTI Club + Rally Côte d'Azur* es de Konami / Sumo Digital. Este proyecto no
   está afiliado ni patrocinado por ellos.
 - No se distribuye ningún archivo del juego. Usá tu propia copia legal.

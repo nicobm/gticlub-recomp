@@ -1,10 +1,10 @@
 # Racing Club+ como Flatpak
 
-`build-game-flatpak.sh` empaqueta **Racing Club+ ya compilado** en un Flatpak
-que lo ejecuta con **Wine**. No compila el juego, no usa RPCS3 y no necesita
-el toolchain de mingw.
+`build-flatpak.py` empaqueta el **juego ya recompilado** (`Racing Club+.exe` +
+`juego/`) en un Flatpak que lo ejecuta con **Wine**. No compila el recomp de
+nuevo, no usa RPCS3 y no necesita el toolchain de mingw.
 
-El paquete de Patreon incluye:
+El paquete del recompilado incluye:
 
 ```
 Racing Club+/Racing Club+.exe
@@ -23,9 +23,9 @@ El script extrae solo esa carpeta del zip, verifica el `EBOOT.elf` oficial
 
 ## Requisitos
 
-- El zip del paquete de Patreon (`Racing Club+ Instalador.zip`) en XDG
+- Un zip con el juego recompilado (`Racing Club+ Instalador.zip`) en XDG
   Downloads o Documents, o pasarle la ruta. El `.rar`/`.zip` del ROM es
-  opcional; se acepta e ignora si el paquete ya trae el juego compilado.
+  opcional; se acepta e ignora si el paquete ya trae el juego.
 - `flatpak` y `flatpak-builder` en el host. En Fedora Atomic el script entra
   (o crea) el contenedor Toolbox `gticlub-recomp` y los instala dentro con
   `sudo dnf`; usá `GTI_TOOLBOX=otro-nombre` para elegir otro contenedor. Sin
@@ -41,41 +41,40 @@ El script los instala en el usuario si faltan; **no pide sudo**.
 ## Uso
 
 ```sh
-cd ~/Proyectos/gti
-bash build-game-flatpak.sh
+python3 build-flatpak.py
 ```
 
 Si el zip no está en Downloads/Documents:
 
 ```sh
-bash build-game-flatpak.sh "/ruta/Racing Club+ Instalador.zip"
+python3 build-flatpak.py "/ruta/Racing Club+ Instalador.zip"
 ```
 
 o una carpeta ya extraída:
 
 ```sh
-bash build-game-flatpak.sh "/ruta/Racing Club+"
+python3 build-flatpak.py "/ruta/Racing Club+"
 ```
 
 El script también acepta el `.rar`/`.zip` del ROM, en **cualquier orden**:
 
 ```sh
-bash build-game-flatpak.sh "/ruta/Racing Club+ Instalador.zip" "/ruta/GTI Club...rar"
-bash build-game-flatpak.sh "/ruta/GTI Club...rar" "/ruta/Racing Club+ Instalador.zip"
+python3 build-flatpak.py "/ruta/Racing Club+ Instalador.zip" "/ruta/GTI Club...rar"
+python3 build-flatpak.py "/ruta/GTI Club...rar" "/ruta/Racing Club+ Instalador.zip"
 ```
 
-El ROM es **opcional**: el paquete de Patreon ya trae el juego compilado y los
-datos. El script lo detecta, lo muestra y lo ignora si el paquete ya tiene
+El ROM es **opcional**: el zip del recompilado ya trae el juego y los datos.
+El script lo detecta, lo muestra y lo ignora si ya hay
 `Racing Club+/Racing Club+.exe`.
 
 Si no pasás nada, busca en XDG Downloads/Documents:
 
-- el zip `Racing Club+*.zip` (paquete de Patreon);
+- el zip `Racing Club+*.zip` (recompilado);
 - el `.rar`/`.zip` del ROM (`NPEB00060` o `GTI Club`).
 
 El script:
 
-1. Clasifica los argumentos (paquete de Patreon / ROM) en cualquier orden.
+1. Clasifica los argumentos (zip del recompilado / ROM) en cualquier orden.
 2. Extrae `Racing Club+/` del zip a `prebuilt/` (ignorado por git) si hace
    falta.
 3. Verifica `Racing Club+.exe`, `juego/EBOOT.elf` (SHA1 oficial), `data` y
@@ -88,7 +87,7 @@ El script:
 
 El remoto local queda desactivado después de instalar: como la app se
 construye localmente, `flatpak update` no tiene nada que descargar. Para
-actualizarla, volvé a ejecutar `build-game-flatpak.sh`.
+actualizarla, volvé a ejecutar `build-flatpak.py`.
 
 `flatpak-builder` puede separar los símbolos de depuración en
 `io.github.nicobm.GtiClubRecomp.Debug`. No hace falta para jugar: el script no
@@ -96,7 +95,7 @@ lo instala y quita el que haya dejado un build anterior. Si lo querés para
 `gdb`, ejecutá:
 
 ```sh
-bash build-game-flatpak.sh --debug
+python3 build-flatpak.py --debug
 ```
 
 Al terminar:
@@ -109,7 +108,7 @@ También aparece en el menú como **Racing Club+**.
 
 ## Primera ejecución
 
-El lanzador copia el juego (~440 MB) a:
+El lanzador (Python) copia el juego (~440 MB) a:
 
 ```
 ~/.var/app/io.github.nicobm.GtiClubRecomp/data/racing-club/game
@@ -138,18 +137,31 @@ rm -rf ~/.var/app/io.github.nicobm.GtiClubRecomp/data/racing-club
 
 ## Permisos del sandbox
 
-- `--share=network`: red (el port todavía no implementa la pila de red; el
-  menú online/LAN del juego no conecta).
-- `--filesystem=home`: el Flatpak puede ver tu carpeta personal
-  (`~/Documentos`, `~/Descargas`, etc.). Es para que un file browser o el
-  instalador puedan elegir archivos; el juego prebuilt no lo necesita.
-- `--nofilesystem=host`: sin acceso al resto del sistema (`/`, `/usr`, otros
-  usuarios, etc.).
-- `--socket=wayland`, `--socket=pulseaudio`,
-  `--device=dri`, `--device=input`: pantalla, sonido, GPU y mandos.
+El manifiesto es 100 % Wayland y lo más cerrado posible:
 
-Si no querés exponer todo el home, se puede cambiar `--filesystem=home` por
-`--filesystem=xdg-documents` y `--filesystem=xdg-download`.
+| Permiso | Para qué |
+|---|---|
+| `--socket=wayland` | pantalla (no hay X11 ni XWayland) |
+| `--socket=pulseaudio` | sonido |
+| `--device=dri` | GPU |
+| `--device=input` | mandos |
+| `--share=ipc` | memoria compartida |
+
+Y **no** tiene:
+
+- `--share=network`: sin red. El juego no puede abrir sockets ni conectar
+  online (esta build no implementa la pila de red). Tampoco puede descargar
+  nada.
+- `--filesystem=home`: no ve tu carpeta personal (`~/Documentos`,
+  `~/Descargas`, etc.).
+- `--filesystem=host`: tampoco ve el resto del sistema (`/`, `/usr`, otros
+  usuarios...). `--nofilesystem=host` lo deja explícito.
+
+El juego solo escribe en su propio directorio de datos de Flatpak
+(`~/.var/app/io.github.nicobm.GtiClubRecomp`), permitido por defecto.
+
+Si alguna vez necesitás depurar con `gdb`, el runtime `--debug` y
+`--allow=devel` ya vienen preparados; no hace falta abrir red ni el home.
 
 ## Si venís de la versión anterior
 
@@ -172,12 +184,12 @@ rm -rf ~/.var/app/io.github.nicobm.GtiClubRecomp
 
 ## Notas
 
-- No hace falta instalar `net.rpcs3.RPCS3`: el paquete de Patreon ya trae el
-  `EBOOT.elf` oficial y el `Racing Club+.exe` compilado.
+- No hace falta instalar `net.rpcs3.RPCS3`: el paquete del recompilado ya trae
+  el `EBOOT.elf` oficial y el `Racing Club+.exe` compilado.
 - No hace falta mingw, CMake, Ninja, SDL3 ni zlib: el juego ya está compilado.
-- El `.rar`/`.zip` del ROM no se usa para este camino: el paquete de Patreon
-  ya trae `juego/EBOOT.elf` y `juego/USRDIR`. Se acepta como argumento para
-  que puedas pasarlo, pero no se extrae.
+- El `.rar`/`.zip` del ROM no se usa para este camino: el paquete del
+  recompilado ya trae `juego/EBOOT.elf` y `juego/USRDIR`. Se acepta como
+  argumento para que puedas pasarlo, pero no se extrae.
 - El lanzador elige el **renderizador** según la GPU: **OpenGL** en una VM
   con `virtio-gpu`/virgl y **Vulkan** en una GPU real (si Vulkan 1.3 no está
   disponible, el juego vuelve solo a OpenGL). En virtio/virgl aplica
@@ -221,5 +233,5 @@ rm -rf ~/.var/app/io.github.nicobm.GtiClubRecomp
 - Si el host no expone 3D al invitado (por ejemplo, virtio-gpu sin virgl),
   el modo software muestra los logos pero es lento. El rendimiento por
   hardware depende de que el host de la VM tenga virgl o passthrough.
-- El Flatpak contiene datos del juego de tu paquete de Patreon. Es para uso
-  personal: no redistribuyas el paquete ni `prebuilt/`.
+- El Flatpak contiene datos de tu copia del juego. Es para uso personal: no
+  redistribuyas el paquete ni `prebuilt/`.

@@ -7,14 +7,14 @@ release tagged v<version>, marked as latest (not prerelease).
 --completo also builds RacingClubPlus-Installer-v<version>.zip: the same files plus the toolchain/ folder (compiler,
 Python) copied from an earlier full installer zip, for people installing for the first time.
 
-Contents: the files git tracks, as they are in the folder (minus docs/, NOTAS_NOCHE.md, build.bat, banner) + the installer's icons and
+Contents: the files git tracks, as they are in the folder (minus docs/, NOTAS_NOCHE.md, banner) + the installer's icons and
 'Instalar Racing Club+.exe' from build-test/. Never any game file.
 """
 import os, re, subprocess, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOP = 'Racing Club+ Installer/'
-SKIP = re.compile(r'^(docs/|NOTAS_NOCHE\.md$|build\.bat$|assets/banner)')
+SKIP = re.compile(r'^(docs/|NOTAS_NOCHE\.md$|assets/banner)')
 EXTRA = {'assets/racing_club.ico': 'assets/racing_club.ico', 'assets/racing_club_logo.png': 'assets/racing_club_logo.png',
          'assets/racing_club_icon.png': 'assets/racing_club_icon.png', 'assets/racing_club_cars.png': 'assets/racing_club_cars.png',
          'Instalar Racing Club+.exe': 'build-test/Instalar Racing Club+.exe'}

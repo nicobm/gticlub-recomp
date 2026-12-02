@@ -10,13 +10,13 @@ Este instalador **no contiene ningún fichero del juego**. Fabrica la versión d
    - Opcional: el pack de coches (DLC, `.pkg`; no necesita licencia).
    - Otras regiones (americana, japonesa) u otras versiones **no funcionan**: el instalador lo comprueba y se detiene.
 2. **No hace falta ningún emulador ni el firmware de PS3**: el instalador extrae los paquetes y descifra el juego por sí mismo, y el decodificador de música va integrado.
-3. **Python 3** con el módulo `capstone` 5.0.7: va incluido en `toolchain/python` si usas el paquete completo. Si no está, `instalar.bat` usa el Python del sistema e instala `capstone`.
+3. **Python 3** con el módulo `capstone` 5.0.7: va incluido en `toolchain/python` si usas el paquete completo. Si no está, el instalador usa el Python del sistema e instala `capstone`.
 4. **El compilador**: carpeta `toolchain/` junto a este fichero (llvm-mingw + CMake + Ninja, con SDL3 y zlib en `toolchain/deps`), o indicada con `--toolchain`.
 5. Un PC con Windows 10/11 de 64 bits, procesador con AVX2 y gráfica con OpenGL 4.5. Unos 3 GB libres.
 
 ## Cómo se usa
 
-Haz doble clic en **`Instalar Racing Club+.exe`**: se abre el instalador, eliges el `.pkg` del juego, el de la actualización y (si lo tienes) el del DLC, dónde instalar y el idioma del juego, y pulsas «Instalar». También hay una versión de consola (`instalar.bat`) o:
+Haz doble clic en **`Instalar Racing Club+.exe`**: se abre el instalador, eliges el `.pkg` del juego, el de la actualización y (si lo tienes) el del DLC, dónde instalar y el idioma del juego, y pulsas «Instalar». También hay una versión de consola:
 
 ```
 python instalar.py --pkg "juego.pkg" "actualizacion 1.02.pkg" ["dlc.pkg"]

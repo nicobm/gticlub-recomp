@@ -11,7 +11,7 @@
   <description>
     <p>
       Recompilación nativa para PC de GTI Club+ Rally Côte d'Azur.
-      Empaquetada localmente a partir del paquete de Patreon del proyecto.
+      Empaquetada localmente a partir del juego recompilado.
     </p>
   </description>
   <launchable type="desktop-id">io.github.nicobm.GtiClubRecomp.desktop</launchable>

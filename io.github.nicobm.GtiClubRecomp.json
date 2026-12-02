@@ -7,14 +7,12 @@
     "base-version": "stable-26.08",
     "command": "racing-club-launch",
     "finish-args": [
-        "--share=network",
         "--share=ipc",
         "--socket=wayland",
         "--socket=pulseaudio",
         "--allow=devel",
         "--device=dri",
         "--device=input",
-        "--filesystem=home",
         "--nofilesystem=host"
     ],
     "cleanup": [

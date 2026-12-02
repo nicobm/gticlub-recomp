@@ -14,7 +14,7 @@ src/recomp/spu_gen/
 *.edat
 *.mp4
 
-# --- build-game-flatpak.sh: artefactos locales ---
+# --- build-flatpak.py: artefactos locales ---
 build-dir/
 repo/
 prebuilt/

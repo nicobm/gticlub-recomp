@@ -1,161 +1,258 @@
-#!/bin/sh
-# Lanzador de Racing Club+ dentro del Flatpak.
-#
-# /app es de solo lectura, pero el juego escribe ajustes, partidas y logs en
-# su carpeta. La primera vez copiamos el juego compilado a la carpeta de datos
-# de la app (~/.var/app/.../data) y ejecutamos Racing Club+.exe con Wine.
-set -eu
+#!/usr/bin/env python3
+"""Lanzador de Racing Club+ dentro del Flatpak.
 
-APP_ID="io.github.nicobm.GtiClubRecomp"
-SRC_DIR="/app/share/racing-club/game"
+/app es de solo lectura, pero el juego escribe ajustes, partidas y logs en su
+carpeta. La primera vez copiamos el juego compilado a la carpeta de datos de
+la app (~/.var/app/.../data) y ejecutamos Racing Club+.exe con Wine.
 
-DATA_HOME="${XDG_DATA_HOME:-$HOME/.var/app/$APP_ID/data}"
-GAME_DIR="$DATA_HOME/racing-club/game"
+Es 100 % Wayland: el manifiesto no expone X11, el driver gráfico de Wine se
+fija en wayland y sin WAYLAND_DISPLAY el juego no arranca.
+"""
+import glob
+import os
+import shutil
+import subprocess
+import sys
 
-mkdir -p "$GAME_DIR"
+APP_ID = "io.github.nicobm.GtiClubRecomp"
+SRC_DIR = "/app/share/racing-club/game"
 
-if [ ! -f "$GAME_DIR/Racing Club+.exe" ]; then
-    echo "Racing Club+: copiando el juego a $GAME_DIR (primera vez)..."
-fi
-cp -rn "$SRC_DIR/." "$GAME_DIR/" 2>/dev/null || true
-chmod -R u+w "$GAME_DIR" 2>/dev/null || true
+DATA_HOME = os.environ.get("XDG_DATA_HOME") or os.path.join(
+    os.path.expanduser("~"), ".var", "app", APP_ID, "data")
+GAME_DIR = os.path.join(DATA_HOME, "racing-club", "game")
 
-if [ ! -f "$GAME_DIR/Racing Club+.exe" ]; then
-    echo "Racing Club+: no se pudo copiar el juego." >&2
-    exit 1
-fi
 
-# Con antialiasing=0 y nitidez=0 el juego usa glBlitFramebuffer directo, que
-# en AMD/Mesa (y llvmpipe) deja la ventana en blanco. Si el ini viejo del
-# usuario tiene ambos en 0, activamos AA para forzar el present por shader.
-INI="$GAME_DIR/gtiport.ini"
-if [ -f "$INI" ] &&
-    grep -q '^antialiasing=0' "$INI" &&
-    grep -q '^nitidez=0' "$INI"; then
-    echo "Racing Club+: activando present por shader (evita ventana blanca)..."
-    sed -i 's/^antialiasing=[^[:space:]]*/antialiasing=1/' "$INI"
-fi
+def say(msg):
+    print("Racing Club+: " + msg, flush=True)
 
-export WINEPREFIX="$DATA_HOME/wineprefix"
-export WINEARCH=win64
-export WINEDEBUG="${RACING_CLUB_WINEDEBUG:--all}"
 
-# El juego usa 3 SPUs; 4 workers dejan CPU libre para el mixer MultiStream y
-# reducen los cortes de audio. El buffer del dispositivo da margen a los
-# tirones del host (1024 frames ≈ 21 ms a 48 kHz).
-export SPUS="${SPUS:-4}"
-export SDL_AUDIO_DEVICE_SAMPLE_FRAMES="${SDL_AUDIO_DEVICE_SAMPLE_FRAMES:-1024}"
+def warn(msg):
+    print("Racing Club+: " + msg, file=sys.stderr, flush=True)
 
-# ---- Renderizador ----
-# El port puede dibujar con OpenGL, DirectX 11 o Vulkan. En una VM con
-# virtio-gpu el OpenGL lo da virgl y no hay Vulkan salvo que el host habilite
-# Venus en QEMU, así que ahí usamos OpenGL. En una GPU real preferimos el
-# backend Vulkan del port; si Vulkan 1.3 no está disponible, el juego vuelve
-# solo a OpenGL.
-#
-# RACING_CLUB_RENDERER=gl|vulkan|d3d11|soft tiene la última palabra (también
-# se acepta RENDERER=..., que es lo que lee el juego). RACING_CLUB_SOFTWARE_GL=1
-# es lo mismo que soft (llvmpipe). RACING_CLUB_VIRTIO=1 fuerza el modo
-# virtio/virgl si el sandbox no puede leer /sys.
-IS_VIRTIO=0
-if [ "${RACING_CLUB_VIRTIO:-0}" = "1" ] ||
-    grep -qi 'virtio' /sys/class/drm/card*/device/uevent 2>/dev/null; then
-    IS_VIRTIO=1
-fi
 
-RENDERER="${RACING_CLUB_RENDERER:-${RENDERER:-}}"
-if [ "${RACING_CLUB_SOFTWARE_GL:-0}" = "1" ]; then
-    RENDERER=soft
-elif [ -z "$RENDERER" ]; then
-    if [ "$IS_VIRTIO" = "1" ]; then RENDERER=gl; else RENDERER=vulkan; fi
-fi
+def copiar_sin_pisar(src, dst):
+    """Equivale a `cp -rn`: copia lo que falta y no toca lo que ya existe."""
+    os.makedirs(dst, exist_ok=True)
+    for entry in os.scandir(src):
+        target = os.path.join(dst, entry.name)
+        if entry.is_dir(follow_symlinks=False):
+            copiar_sin_pisar(entry.path, target)
+        elif not os.path.exists(target):
+            try:
+                if entry.is_symlink():
+                    os.symlink(os.readlink(entry.path), target)
+                else:
+                    shutil.copy2(entry.path, target)
+            except OSError:
+                pass
 
-# Solo Wayland: el manifiesto no expone X11 y además fijamos el driver gráfico
-# de Wine en wayland. Sin WAYLAND_DISPLAY no hay nada que hacer.
-if [ -z "${WAYLAND_DISPLAY:-}" ]; then
-    echo "Racing Club+: hace falta una sesión Wayland (este Flatpak ya no incluye X11)." >&2
-    exit 1
-fi
 
-case "$RENDERER" in
-    soft)
-        unset MESA_GL_VERSION_OVERRIDE MESA_LOADER_DRIVER_OVERRIDE GALLIUM_DRIVER
-        export LIBGL_ALWAYS_SOFTWARE=1
-        SOFT_GL=1
-        GAME_RENDERER=gl
-        ;;
-    gl)
-        unset MESA_LOADER_DRIVER_OVERRIDE GALLIUM_DRIVER LIBGL_ALWAYS_SOFTWARE
-        if [ "$IS_VIRTIO" = "1" ]; then
-            export MESA_GL_VERSION_OVERRIDE="${MESA_GL_VERSION_OVERRIDE:-4.5}"
+def chmod_u_w(root):
+    for cur, dirs, files in os.walk(root):
+        for name in dirs + files:
+            path = os.path.join(cur, name)
+            try:
+                mode = os.stat(path).st_mode
+                os.chmod(path, mode | 0o200)
+            except OSError:
+                pass
+
+
+def arreglar_ini(ini):
+    # Con antialiasing=0 y nitidez=0 el juego usa glBlitFramebuffer directo,
+    # que en AMD/Mesa (y llvmpipe) deja la ventana en blanco. Si el ini viejo
+    # del usuario tiene ambos en 0, activamos AA para forzar el present por
+    # shader.
+    try:
+        with open(ini, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return
+    tiene_aa0 = any(line.strip() == "antialiasing=0" for line in lines)
+    tiene_ni0 = any(line.strip() == "nitidez=0" for line in lines)
+    if not (tiene_aa0 and tiene_ni0):
+        return
+    say("activando present por shader (evita ventana blanca)...")
+    out = []
+    for line in lines:
+        if line.startswith("antialiasing="):
+            out.append("antialiasing=1")
+        else:
+            out.append(line)
+    try:
+        with open(ini, "w", encoding="utf-8") as f:
+            f.write("\n".join(out) + "\n")
+    except OSError:
+        pass
+
+
+def es_virtio():
+    if os.environ.get("RACING_CLUB_VIRTIO", "0") == "1":
+        return True
+    for uevent in glob.glob("/sys/class/drm/card*/device/uevent"):
+        try:
+            with open(uevent, encoding="utf-8", errors="replace") as f:
+                if "virtio" in f.read().lower():
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def elegir_renderizador(is_virtio):
+    renderer = os.environ.get("RACING_CLUB_RENDERER") or os.environ.get("RENDERER") or ""
+    if os.environ.get("RACING_CLUB_SOFTWARE_GL", "0") == "1":
+        renderer = "soft"
+    elif not renderer:
+        renderer = "gl" if is_virtio else "vulkan"
+    return renderer
+
+
+def main():
+    os.makedirs(GAME_DIR, exist_ok=True)
+    if not os.path.isfile(os.path.join(GAME_DIR, "Racing Club+.exe")):
+        say("copiando el juego a %s (primera vez)..." % GAME_DIR)
+    copiar_sin_pisar(SRC_DIR, GAME_DIR)
+    chmod_u_w(GAME_DIR)
+
+    if not os.path.isfile(os.path.join(GAME_DIR, "Racing Club+.exe")):
+        warn("no se pudo copiar el juego.")
+        return 1
+
+    ini = os.path.join(GAME_DIR, "gtiport.ini")
+    if os.path.isfile(ini):
+        arreglar_ini(ini)
+
+    data_home = DATA_HOME
+    os.environ["WINEPREFIX"] = os.path.join(data_home, "wineprefix")
+    os.environ["WINEARCH"] = "win64"
+    os.environ["WINEDEBUG"] = os.environ.get("RACING_CLUB_WINEDEBUG", "-all")
+
+    # El juego usa 3 SPUs; 4 workers dejan CPU libre para el mixer MultiStream
+    # y reducen los cortes de audio. El buffer del dispositivo da margen a los
+    # tirones del host (1024 frames ≈ 21 ms a 48 kHz).
+    os.environ["SPUS"] = os.environ.get("SPUS", "4")
+    os.environ["SDL_AUDIO_DEVICE_SAMPLE_FRAMES"] = os.environ.get(
+        "SDL_AUDIO_DEVICE_SAMPLE_FRAMES", "1024")
+
+    # ---- Renderizador ----
+    # El port puede dibujar con OpenGL, DirectX 11 o Vulkan. En una VM con
+    # virtio-gpu el OpenGL lo da virgl y no hay Vulkan salvo que el host
+    # habilite Venus en QEMU, así que ahí usamos OpenGL. En una GPU real
+    # preferimos el backend Vulkan del port; si Vulkan 1.3 no está disponible,
+    # el juego vuelve solo a OpenGL.
+    #
+    # RACING_CLUB_RENDERER=gl|vulkan|d3d11|soft tiene la última palabra (también
+    # se acepta RENDERER=..., que es lo que lee el juego).
+    # RACING_CLUB_SOFTWARE_GL=1 es lo mismo que soft (llvmpipe).
+    is_virtio = es_virtio()
+    renderer = elegir_renderizador(is_virtio)
+
+    # Solo Wayland: el manifiesto no expone X11 y además fijamos el driver
+    # gráfico de Wine en wayland. Sin WAYLAND_DISPLAY no hay nada que hacer.
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        warn("hace falta una sesión Wayland (este Flatpak no incluye X11).")
+        return 1
+
+    soft_gl = False
+    if renderer == "soft":
+        for key in ("MESA_GL_VERSION_OVERRIDE", "MESA_LOADER_DRIVER_OVERRIDE", "GALLIUM_DRIVER"):
+            os.environ.pop(key, None)
+        os.environ["LIBGL_ALWAYS_SOFTWARE"] = "1"
+        soft_gl = True
+        game_renderer = "gl"
+    elif renderer == "gl":
+        for key in ("MESA_LOADER_DRIVER_OVERRIDE", "GALLIUM_DRIVER", "LIBGL_ALWAYS_SOFTWARE"):
+            os.environ.pop(key, None)
+        if is_virtio:
+            os.environ.setdefault("MESA_GL_VERSION_OVERRIDE", "4.5")
             # En una VM virtio solo hay Vulkan si el host habilita Venus en
             # QEMU. Apagamos los ICDs para que nada intente enumerarlo.
-            export VK_DRIVER_FILES="${VK_DRIVER_FILES-/nonexistent}"
-        fi
-        GAME_RENDERER=gl
-        ;;
-    vulkan)
-        unset MESA_LOADER_DRIVER_OVERRIDE GALLIUM_DRIVER LIBGL_ALWAYS_SOFTWARE
-        GAME_RENDERER=vulkan
-        ;;
-    d3d11)
-        unset MESA_LOADER_DRIVER_OVERRIDE GALLIUM_DRIVER LIBGL_ALWAYS_SOFTWARE
-        GAME_RENDERER=d3d11
-        ;;
-    *)
-        echo "Racing Club+: renderizador desconocido '$RENDERER' (usá gl, vulkan, d3d11 o soft)." >&2
-        exit 1
-        ;;
-esac
-export RENDERER="$GAME_RENDERER"
+            os.environ.setdefault("VK_DRIVER_FILES", "/nonexistent")
+        game_renderer = "gl"
+    elif renderer == "vulkan":
+        for key in ("MESA_LOADER_DRIVER_OVERRIDE", "GALLIUM_DRIVER", "LIBGL_ALWAYS_SOFTWARE"):
+            os.environ.pop(key, None)
+        game_renderer = "vulkan"
+    elif renderer == "d3d11":
+        for key in ("MESA_LOADER_DRIVER_OVERRIDE", "GALLIUM_DRIVER", "LIBGL_ALWAYS_SOFTWARE"):
+            os.environ.pop(key, None)
+        game_renderer = "d3d11"
+    else:
+        warn("renderizador desconocido '%s' (usá gl, vulkan, d3d11 o soft)." % renderer)
+        return 1
+    os.environ["RENDERER"] = game_renderer
 
-case "$GAME_RENDERER" in
-    gl)
-        if [ "${SOFT_GL:-0}" = "1" ]; then
-            echo "Racing Club+: OpenGL por software (llvmpipe)."
-        elif [ "$IS_VIRTIO" = "1" ]; then
-            echo "Racing Club+: OpenGL por hardware (virtio/virgl)."
-        else
-            echo "Racing Club+: OpenGL por hardware."
-        fi
-        ;;
-    vulkan) echo "Racing Club+: Vulkan (vuelve a OpenGL si no está disponible)." ;;
-    d3d11)  echo "Racing Club+: DirectX 11 (vuelve a OpenGL si no está disponible)." ;;
-esac
+    if game_renderer == "gl":
+        if soft_gl:
+            say("OpenGL por software (llvmpipe).")
+        elif is_virtio:
+            say("OpenGL por hardware (virtio/virgl).")
+        else:
+            say("OpenGL por hardware.")
+    elif game_renderer == "vulkan":
+        say("Vulkan (vuelve a OpenGL si no está disponible).")
+    elif game_renderer == "d3d11":
+        say("DirectX 11 (vuelve a OpenGL si no está disponible).")
 
-# El glcache del paquete es de la GPU del autor; en otra GPU los binarios se
-# rechazan y el juego recompila. Se borra UNA sola vez: si se borra en cada
-# arranque, se pierde la caché ya regenerada para esta GPU y todo va lento
-# (o parece colgado mientras recompila). RACING_CLUB_RESET_GLCACHE=1 fuerza
-# el borrado; RACING_CLUB_KEEP_GLCACHE=1 conserva incluso el del autor.
-if [ "${RACING_CLUB_RESET_GLCACHE:-0}" = "1" ]; then
-    rm -rf "$GAME_DIR/glcache"
-    : > "$GAME_DIR/.glcache-cleaned"
-elif [ "${RACING_CLUB_KEEP_GLCACHE:-0}" != "1" ] && [ ! -e "$GAME_DIR/.glcache-cleaned" ]; then
-    rm -rf "$GAME_DIR/glcache"
-    : > "$GAME_DIR/.glcache-cleaned"
-fi
-# Vulkan de Windows (winevulkan) solo se deja activo para el backend Vulkan;
-# con OpenGL o DirectX 11 se desactiva para que Wine ni lo intente.
-if [ "$GAME_RENDERER" = "vulkan" ]; then
-    DEF_OVERRIDES="mscoree=d;mshtml=d"
-else
-    DEF_OVERRIDES="mscoree=d;mshtml=d;winevulkan=d;vulkan-1=d"
-fi
-export WINEDLLOVERRIDES="${RACING_CLUB_WINEDLLOVERRIDES:-$DEF_OVERRIDES}"
+    # El glcache del paquete es de la GPU del autor; en otra GPU los binarios
+    # se rechazan y el juego recompila. Se borra UNA sola vez: si se borra en
+    # cada arranque, se pierde la caché ya regenerada para esta GPU y todo va
+    # lento (o parece colgado mientras recompila).
+    # RACING_CLUB_RESET_GLCACHE=1 fuerza el borrado;
+    # RACING_CLUB_KEEP_GLCACHE=1 conserva incluso el del autor.
+    glcache = os.path.join(GAME_DIR, "glcache")
+    marca = os.path.join(GAME_DIR, ".glcache-cleaned")
+    if os.environ.get("RACING_CLUB_RESET_GLCACHE", "0") == "1":
+        shutil.rmtree(glcache, ignore_errors=True)
+        open(marca, "a").close()
+    elif os.environ.get("RACING_CLUB_KEEP_GLCACHE", "0") != "1" and not os.path.exists(marca):
+        shutil.rmtree(glcache, ignore_errors=True)
+        open(marca, "a").close()
 
-if [ -x /app/bin/wine ]; then WINE=/app/bin/wine; else WINE=wine; fi
-if [ -x /app/bin/wineboot ]; then WINEBOOT=/app/bin/wineboot; else WINEBOOT=wineboot; fi
+    # Vulkan de Windows (winevulkan) solo se deja activo para el backend
+    # Vulkan; con OpenGL o DirectX 11 se desactiva para que Wine ni lo intente.
+    if game_renderer == "vulkan":
+        overrides = "mscoree=d;mshtml=d"
+    else:
+        overrides = "mscoree=d;mshtml=d;winevulkan=d;vulkan-1=d"
+    os.environ["WINEDLLOVERRIDES"] = os.environ.get("RACING_CLUB_WINEDLLOVERRIDES", overrides)
 
-if [ ! -d "$WINEPREFIX/drive_c" ]; then
-    echo "Racing Club+: preparando el prefijo de Wine (primera vez)..."
-    "$WINEBOOT" -u >/dev/null 2>&1 || true
-fi
+    wine = "/app/bin/wine" if os.access("/app/bin/wine", os.X_OK) else "wine"
+    wineboot = "/app/bin/wineboot" if os.access("/app/bin/wineboot", os.X_OK) else "wineboot"
 
-# 100 % Wayland: además de no exponer X11, fijamos el driver gráfico de Wine
-# en wayland para que nunca intente X11 (el equivalente a SDL_VIDEODRIVER).
-"$WINE" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d wayland /f >/dev/null 2>&1 || true
-echo "Racing Club+: Wine sobre Wayland."
+    prefix = os.environ["WINEPREFIX"]
+    if not os.path.isdir(os.path.join(prefix, "drive_c")):
+        say("preparando el prefijo de Wine (primera vez)...")
+        try:
+            subprocess.run([wineboot, "-u"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, check=False)
+        except OSError:
+            pass
 
-cd "$GAME_DIR"
-exec "$WINE" "$GAME_DIR/Racing Club+.exe" "$@"
+    # 100 % Wayland: además de no exponer X11, fijamos el driver gráfico de
+    # Wine en wayland para que nunca intente X11 (el equivalente a
+    # SDL_VIDEODRIVER).
+    try:
+        subprocess.run([wine, "reg", "add", r"HKCU\Software\Wine\Drivers",
+                        "/v", "Graphics", "/d", "wayland", "/f"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    except OSError:
+        pass
+    say("Wine sobre Wayland.")
+
+    os.chdir(GAME_DIR)
+    exe = os.path.join(GAME_DIR, "Racing Club+.exe")
+    argv = [wine, exe] + sys.argv[1:]
+    if os.sep in wine:
+        os.execv(wine, argv)
+    else:
+        os.execvp(wine, argv)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)

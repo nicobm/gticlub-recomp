@@ -41,10 +41,6 @@ T = {
  'where':   ['Install to', 'Installer dans', 'Instalar en', 'Installieren nach', 'Installa in'],
  'change':  ['change', 'modifier', 'cambiar', 'ändern', 'cambia'],
  'details': ['details', 'détails', 'detalles', 'Details', 'dettagli'],
- 'patreon_note': ['Patreon support goes to the upkeep of the online server.', "Le soutien sur Patreon sert à l'entretien du serveur en ligne.",
-                  'El apoyo en Patreon se destina al mantenimiento del servidor online.', 'Die Unterstützung auf Patreon geht in die Wartung des Online-Servers.',
-                  'Il sostegno su Patreon va alla manutenzione del server online.'],
- 'patreon': ['Support on Patreon', 'Soutenir sur Patreon', 'Apoyar en Patreon', 'Auf Patreon unterstützen', 'Sostieni su Patreon'],
  'twitch':  ['Twitch channel', 'Chaîne Twitch', 'Canal de Twitch', 'Twitch-Kanal', 'Canale Twitch'],
  'github':  ['GitHub repository', 'Dépôt GitHub', 'Repositorio GitHub', 'GitHub-Repository', 'Repository GitHub'],
  'licence': ['licence', 'licence', 'licencia', 'Lizenz', 'licenza'],
@@ -340,16 +336,14 @@ class App:
         self.where_lbl.pack(side='left')
         self.link(foot, self.t('change'), self.pick_out, hexrgb(BLUE_B)).pack(side='left', padx=(6, 0))
         self.link(foot, self.t('details'), self.toggle_log, GREY).pack(side='right')
-        tk.Label(r, text='❤  ' + self.t('patreon_note'), bg=WHITE, fg=GREY, font=('Segoe UI', 8)).pack(anchor='w', padx=26, pady=(0, 3))
         social = tk.Frame(r, bg=WHITE)
         social.pack(fill='x', padx=26, pady=(0, 12))
         for i, (key, url, bg, act) in enumerate((
-                ('patreon', 'https://www.patreon.com/ilesraider/membership', '#FF424D', '#E03A44'),
                 ('twitch', 'https://www.twitch.tv/ilesraider', '#9146FF', '#7A35E0'),
-                ('github', 'https://github.com/kensaiken/Racingclub', '#24292F', '#3A4048'))):
+                ('github', 'https://github.com/nicobm/gticlub-recomp', '#24292F', '#3A4048'))):
             social.columnconfigure(i, weight=1, uniform='s')
             pill_widget(social, self.t(key), lambda u=url: os.startfile(u), font=('Segoe UI Semibold', 9), fill=rgb(bg),
-                        lip=mix(rgb(act), (0, 0, 0), 0.25), w=(W - 52 - 12) // 3, h=30, r=10).grid(row=0, column=i, padx=(0 if i == 0 else 6, 0))
+                        lip=mix(rgb(act), (0, 0, 0), 0.25), w=(W - 52 - 12) // 2, h=30, r=10).grid(row=0, column=i, padx=(0 if i == 0 else 6, 0))
         self.logbox = tk.Text(r, height=8, font=('Consolas', 8), bg=SOFT, fg=INK, relief='flat', wrap='none')
         self.refresh()
 
