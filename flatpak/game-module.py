@@ -24,6 +24,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import zipfile
 import time
 from pathlib import Path
 
@@ -153,10 +154,67 @@ def _import_ps3crypt():
     return ps3crypt
 
 
+def _safe_extract_zip(zip_path: Path, dest: Path) -> None:
+    with zipfile.ZipFile(zip_path) as z:
+        for info in z.infolist():
+            name = info.filename.replace("\\", "/")
+            parts = [p for p in name.split("/") if p not in ("", ".", "..")]
+            if not parts:
+                continue
+            out = dest.joinpath(*parts)
+            if name.endswith("/"):
+                out.mkdir(parents=True, exist_ok=True)
+                continue
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(info) as r, open(out, "wb") as w:
+                shutil.copyfileobj(r, w)
+
+
+def _extract_archive(archive: Path, dest: Path) -> None:
+    """Extrae .zip (Python) o .rar (bsdtar/7z, offline)."""
+    dest.mkdir(parents=True, exist_ok=True)
+    if archive.suffix.lower() == ".zip":
+        _safe_extract_zip(archive, dest)
+        return
+    bsdtar = shutil.which("bsdtar")
+    if bsdtar:
+        cmd = [bsdtar, "-xf", str(archive), "-C", str(dest)]
+    else:
+        seven = shutil.which("7z") or shutil.which("7zz")
+        if not seven:
+            die("hace falta bsdtar o 7z para abrir " + archive.name)
+        cmd = [seven, "x", "-y", "-o" + str(dest), str(archive)]
+    say("extrayendo " + archive.name + "...")
+    r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if r.returncode != 0:
+        die("no pude extraer " + archive.name + ": " + (r.stderr or "").strip())
+
+
 def extract_dump(no_verify: bool) -> tuple[Path, Path]:
     """Devuelve (EBOOT.elf, carpeta del juego). Extrae/descifra si hace falta."""
     ps3crypt = _import_ps3crypt()
     dump = INPUT / "dump"
+
+    # El dump puede venir como .rar/.zip (el GTI Club...NPEB-00060.rar de PSN,
+    # que a su vez contiene un RAR multiparte). Se extrae dentro del sandbox.
+    archives = sorted(p for p in dump.iterdir()
+                      if p.is_file() and p.suffix.lower() in (".rar", ".zip"))
+    if archives:
+        work = ROOT / "dump-extract"
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True)
+        for archive in archives:
+            _extract_archive(archive, work)
+        # RAR anidado (multiparte): extraer la primera parte en su carpeta.
+        for _ in range(3):
+            nested = [p for p in work.rglob("*.rar") if p.is_file()]
+            if not nested:
+                break
+            for archive in nested:
+                _extract_archive(archive, archive.parent)
+                archive.unlink(missing_ok=True)
+        dump = work
+
     pkgs = sorted(p for p in dump.rglob("*.pkg") if p.is_file())
     raps = sorted(p for p in dump.rglob("*.rap") if p.is_file())
     game = None

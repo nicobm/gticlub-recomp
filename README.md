@@ -77,7 +77,9 @@ game.
   `org.freedesktop.Sdk.Extension.mingw-w64//26.08`.
 - **No network during the build:** all sources are in the repository
   (`flatpak/sources/`), `flatpak-builder` runs with `--disable-download`, and
-  the game has no network permission either.
+  the game has no network permission either. `build.py` only reads the inputs
+  from `~/Downloads`/`~/Documents` or the paths you pass; the **app** never
+  reads those directories, it uses the Flatpak portal.
 
 ### One entry point
 
@@ -87,18 +89,19 @@ cd gticlub-recomp
 python3 build.py
 ```
 
-With no arguments, `build.py` asks what you have and opens the **Flatpak file
-chooser portal** (GTK `FileChooserNative`) for it:
+With no arguments, `build.py` looks for the two inputs in **`~/Downloads`** and
+**`~/Documents`** (the XDG user dirs):
 
-1. an **already recompiled package** (`Racing Club+ Instalador.zip` or the
+1. the **already recompiled package** (`Racing Club+ Instalador.zip` or the
    `Racing Club+` folder), or
 2. the **game dump**: the PSN `.pkg` files (game + update 1.02 + optional car
-   pack) and the `.rap` licence, or a `NPEB00060` folder already extracted, or
-3. only a compiled `.exe` (`--exe`), leaving the game data to the first run.
+   pack) + the `.rap` licence, a `NPEB00060` folder already extracted, or the
+   `.rar`/`.zip` dump (`GTI Club...NPEB-00060.rar`).
 
-It never scans `~/Downloads` or `~/Documents`: the portal gives it only the
-files you choose (document paths under `/run/user/.../doc/...`). You can also
-pass them directly:
+If it finds the installer, it packages it (the dump is not needed); if it only
+finds the dump, it extracts it and compiles the game inside the Flatpak build
+sandbox. There is no GUI: it is one script. You can also pass the inputs
+directly:
 
 ```sh
 # already recompiled package
@@ -107,14 +110,14 @@ python3 build.py "/path/to/Racing Club+ Instalador.zip"
 # dump from your own copy (.pkg + .rap, any order)
 python3 build.py --pkg game.pkg update-1.02.pkg --rap EP0101-NPEB00060_00-GTICLUB....rap
 
+# the PSN .rar / .zip dump
+python3 build.py "/path/to/GTI Club Rally Cote D'Azur PSN [NPEB-00060].rar"
+
 # game already extracted from the .pkg files
 python3 build.py --juego "/path/to/NPEB00060"
 
 # a .exe compiled elsewhere; the Flatpak is installed without game data
 python3 build.py --exe "/path/to/Racing Club+.exe"
-
-# the form `flatpak run --file-forwarding` uses (document portal paths)
-python3 build.py @@ "/path/to/Racing Club+ Instalador.zip" @@
 ```
 
 What `build.py` does:
@@ -133,8 +136,7 @@ What `build.py` does:
    remote (left disabled; `flatpak update` has nothing to download).
 
 Useful options: `--verbose`, `--clean`, `--debug` (installs the `.Debug`
-runtime for `gdb`), `--no-install`, `--no-pick`, `--jobs N`,
-`--toolbox`/`--distrobox`.
+runtime for `gdb`), `--no-install`, `--jobs N`, `--toolbox`/`--distrobox`.
 
 At the end:
 

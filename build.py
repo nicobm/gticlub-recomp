@@ -18,7 +18,7 @@ con red) Flatpak, `flatpak-builder` en el contenedor y estos refs de usuario:
   org.winehq.Wine//stable-26.08
   org.freedesktop.Sdk.Extension.mingw-w64//26.08
 
-Entradas (en cualquier orden; tambien por el portal de Flatpak):
+Entradas (en cualquier orden; tambien por ruta explicita):
 
   * Paquete ya recompilado: `Racing Club+ Instalador.zip` o la carpeta
     `Racing Club+/`.
@@ -28,16 +28,15 @@ Entradas (en cualquier orden; tambien por el portal de Flatpak):
   * Un `.exe` ya compilado (`--exe`): el Flatpak se instala sin datos y la
     primera ejecucion los pide por el portal.
 
-Si no se pasa ninguna entrada y hay sesion grafica, build.py abre el selector
-del portal (GTK_USE_PORTAL=1) y recibe documentos (`/run/user/.../doc/...`),
-sin leer ~/Descargas ni ~/Documentos. Tambien acepta `@@ RUTA @@`.
+Si no se pasa ninguna entrada, build.py busca el zip del instalador y el dump
+(.pkg + .rap) en ~/Descargas y ~/Documentos (los XDG user dirs). No abre
+ninguna interfaz grafica. Tambien acepta `@@ RUTA @@`.
 
 Opciones:
   --verbose              muestra todo el build
   --clean                sin cache de flatpak-builder ni stage anterior
   --debug                instala el runtime .Debug (simbolos para gdb)
   --no-install           construye el Flatpak pero no lo instala
-  --no-pick              no abrir el selector del portal
   --no-verify            no comprobar el SHA1 oficial del EBOOT
   --toolbox / --distrobox / --backend=auto|toolbox|distrobox|native
   --pkg PKG [...]        .pkg del dump
@@ -93,7 +92,7 @@ DEBUG = False
 STEP = 0
 STEPS = 8
 
-PICKER_ENV = "GTI_PICKED_INPUTS"
+DETECTED_ENV = "GTI_DETECTED_INPUTS"
 
 
 # ------------------------------------------------------------------ utilidades
@@ -328,91 +327,141 @@ def require_refs() -> None:
             "    flatpak install --user flathub " + " ".join(missing))
 
 
-# ------------------------------------------------------------------ portal (host)
+# ------------------------------------------------------------------ buscar entradas (XDG)
 
 
-def portal_pick(kind: str, folder: bool = False) -> list[str]:
-    try:
-        import gi
-        gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk
-    except Exception as exc:  # noqa: BLE001
-        say(f"no puedo abrir el selector del portal: {exc}")
-        return []
-    if not os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("DISPLAY"):
-        say("no hay sesion grafica: pasa las rutas como argumentos.")
-        return []
+def xdg_search_dirs() -> list[Path]:
+    """~/Descargas y ~/Documentos (XDG user dirs), sin interfaces graficas."""
+    dirs: list[Path] = []
+    if which("xdg-user-dir"):
+        for key in ("DOWNLOAD", "DOCUMENTS"):
+            try:
+                out = subprocess.run(["xdg-user-dir", key], capture_output=True,
+                                     text=True, check=False).stdout.strip()
+            except OSError:
+                out = ""
+            if out and Path(out).is_dir() and Path(out) != Path.home():
+                dirs.append(Path(out))
+    conf = Path.home() / ".config" / "user-dirs.dirs"
+    if conf.is_file():
+        try:
+            for line in conf.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if not line or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                if key not in ("XDG_DOWNLOAD_DIR", "XDG_DOCUMENTS_DIR"):
+                    continue
+                val = val.strip().strip('"').replace("${HOME}", str(Path.home()))
+                if val.startswith("$HOME"):
+                    val = str(Path.home()) + val[len("$HOME"):]
+                path = Path(val)
+                if path.is_dir() and path != Path.home() and path not in dirs:
+                    dirs.append(path)
+        except OSError:
+            pass
+    for name in ("Downloads", "Descargas", "Documents", "Documentos"):
+        path = Path.home() / name
+        if path.is_dir() and path not in dirs:
+            dirs.append(path)
 
-    dialog = Gtk.FileChooserNative(
-        title=("Racing Club+: elegi la carpeta del juego" if folder
-               else "Racing Club+: elegi el instalador" if kind == "prebuilt"
-               else "Racing Club+: elegi los ficheros del dump (.pkg y .rap)"),
-        action=Gtk.FileChooserAction.SELECT_FOLDER if folder else Gtk.FileChooserAction.OPEN,
-        accept_label="_Abrir", cancel_label="_Cancelar",
-    )
-    if not folder:
-        filt = Gtk.FileFilter()
-        filt.set_name("Paquete recompilado (.zip)" if kind == "prebuilt" else "PS3 (.pkg, .rap)")
-        for pattern in (("*.zip",) if kind == "prebuilt" else ("*.pkg", "*.rap")):
-            filt.add_pattern(pattern)
-        dialog.add_filter(filt)
-        allf = Gtk.FileFilter()
-        allf.set_name("Todos los ficheros")
-        allf.add_pattern("*")
-        dialog.add_filter(allf)
-    dialog.set_select_multiple(kind != "prebuilt" and not folder)
-
-    response = dialog.run()
-    paths = list(dialog.get_filenames()) if response == Gtk.ResponseType.ACCEPT else []
-    dialog.destroy()
-    return paths
+    out, seen = [], set()
+    for path in dirs:
+        real = path.resolve()
+        if real not in seen:
+            seen.add(real)
+            out.append(real)
+    return out
 
 
-def resolve_picker_inputs(args) -> list[str]:
-    if args.pkg or args.rap or args.juego or args.exe or args.inputs:
-        return args.inputs
-    if args.no_pick or os.environ.get(PICKER_ENV) or not sys.stdin.isatty():
-        return args.inputs
+def _files_limited(dirs: list[Path], max_depth: int = 3) -> list[Path]:
+    files: list[Path] = []
+    for base in dirs:
+        for cur, subdirs, names in os.walk(base):
+            rel = Path(cur).relative_to(base)
+            depth = 0 if str(rel) == "." else len(rel.parts)
+            if depth >= max_depth:
+                subdirs[:] = []
+            files.extend(Path(cur) / name for name in names)
+    return files
 
-    say("No pasaste el instalador ni el dump.")
-    choice = prompt_choice(
-        "¿Que vas a usar para el build?",
-        [
-            ("paquete ya recompilado", "Racing Club+ Instalador.zip"),
-            ("dump del juego", ".pkg de PSN + .rap"),
-            ("carpeta del juego ya extraida", "NPEB00060 con USRDIR dentro"),
-            ("solo el .exe", "el Flatpak se instala sin datos del juego"),
-            ("cancelar", ""),
-        ],
-        1,
-    )
-    if choice == 5:
-        say("cancelado.")
-        raise SystemExit(1)
-    if choice == 4:
-        say("pasa el .exe con --exe RUTA.")
-        raise SystemExit(1)
-    kind = "prebuilt" if choice == 1 else "dump"
-    folder = choice == 3
 
-    os.environ["GTK_USE_PORTAL"] = "1"
-    picked = portal_pick(kind, folder=folder)
-    if not picked:
-        say("no elegiste nada.")
-        raise SystemExit(1)
-    if kind == "dump":
-        if folder:
-            args.juego = picked[0]
-            return []
-        pkgs = [p for p in picked if p.lower().endswith(".pkg")]
-        raps = [p for p in picked if p.lower().endswith(".rap")]
-        if not pkgs:
-            say("no elegiste ningun .pkg.")
-            raise SystemExit(1)
-        args.pkg = pkgs
-        args.rap = raps
-        return []
-    return picked
+def _dirs_named(dirs: list[Path], name: str, max_depth: int = 4) -> list[Path]:
+    found = []
+    for base in dirs:
+        for cur, subdirs, _names in os.walk(base):
+            rel = Path(cur).relative_to(base)
+            depth = 0 if str(rel) == "." else len(rel.parts)
+            if depth >= max_depth:
+                subdirs[:] = []
+            for sub in list(subdirs):
+                if sub == name:
+                    found.append(Path(cur) / sub)
+    return found
+
+
+def auto_detect_inputs() -> dict:
+    """Busca el zip del instalador y el dump en Downloads/Documents."""
+    dirs = xdg_search_dirs()
+    if not dirs:
+        return {}
+    files = _files_limited(dirs)
+
+    # Zip del recompilado: por nombre primero, para no abrir zips ajenos.
+    zips = [p for p in files if p.suffix.lower() == ".zip"
+            and any(k in p.name.lower() for k in ("racing", "instalador", "installer", "gti", "club"))]
+    if not zips:
+        zips = [p for p in files if p.suffix.lower() == ".zip"][:20]
+    candidates = [p for p in zips if looks_like_prebuilt(p)]
+    candidates.sort(key=lambda p: (("instalador" in p.name.lower() or "installer" in p.name.lower()),
+                                   p.stat().st_size), reverse=True)
+
+    # Dump comprimido: GTI Club...NPEB-00060.rar (o .zip) con los .pkg dentro.
+    dump_archives = [p for p in files
+                     if p.suffix.lower() in (".rar", ".zip")
+                     and any(k in p.name.lower() for k in ("npeb", "gti", "psn"))
+                     and p not in candidates]
+    dump_archives.sort(key=lambda p: (p.suffix.lower() == ".rar", p.stat().st_size), reverse=True)
+
+    if candidates:
+        found = {"package": candidates[0]}
+        if dump_archives:
+            found["dump"] = dump_archives[0]
+        return found
+
+    if dump_archives:
+        return {"dump_archive": dump_archives[0]}
+
+    # Dump: .pkg + .rap, o una carpeta NPEB00060/USRDIR ya extraida.
+    pkgs = [p for p in files if p.suffix.lower() == ".pkg"]
+    raps = [p for p in files if p.suffix.lower() == ".rap"]
+    dump_pkgs = [p for p in pkgs if any(k in p.name.lower() for k in ("npeb00060", "gti", "club"))] or pkgs
+    dump_raps = [p for p in raps if any(k in p.name.lower() for k in ("npeb00060", "gti", "club"))] or raps
+    if dump_pkgs and dump_raps:
+        return {"pkgs": dump_pkgs, "raps": dump_raps}
+
+    for folder in _dirs_named(dirs, "NPEB00060"):
+        if (folder / "USRDIR" / "EBOOT.BIN").is_file():
+            return {"juego": folder}
+    for usrdir in _dirs_named(dirs, "USRDIR"):
+        if (usrdir / "EBOOT.BIN").is_file():
+            return {"juego": usrdir.parent}
+    return {}
+
+
+def describe_detected(found: dict) -> str:
+    parts = []
+    if "package" in found:
+        parts.append("instalador: " + str(found["package"]))
+    if "dump" in found:
+        parts.append("dump: " + str(found["dump"]) + " (no hace falta: el instalador ya trae el juego)")
+    if "dump_archive" in found:
+        parts.append("dump: " + str(found["dump_archive"]))
+    if "juego" in found:
+        parts.append("juego extraido: " + str(found["juego"]))
+    if "pkgs" in found:
+        parts.append("dump: %d .pkg + %d .rap" % (len(found.get("pkgs", [])), len(found.get("raps", []))))
+    return " | ".join(parts)
 
 
 # ------------------------------------------------------------------ stage de entradas
@@ -446,7 +495,10 @@ def looks_like_prebuilt(path: Path) -> bool:
 
 def looks_like_dump(path: Path) -> bool:
     if path.is_file():
-        return path.suffix.lower() in (".pkg", ".rap")
+        if path.suffix.lower() in (".pkg", ".rap", ".rar"):
+            return True
+        if path.suffix.lower() == ".zip":
+            return not looks_like_prebuilt(path)
     return path.is_dir() and any(
         (p / "USRDIR" / "EBOOT.BIN").is_file() for p in [path, *path.rglob("*")] if p.is_dir())
 
@@ -547,7 +599,8 @@ def stage_prebuilt(path: Path, no_verify: bool) -> Path:
     return dest
 
 
-def stage_dump(pkgs: list[Path], raps: list[Path], juego: Path | None) -> None:
+def stage_dump(pkgs: list[Path], raps: list[Path], juego: Path | None,
+               archive: Path | None = None) -> None:
     dest = INPUT / "dump"
     dest.mkdir(parents=True, exist_ok=True)
     if juego is not None:
@@ -555,8 +608,14 @@ def stage_dump(pkgs: list[Path], raps: list[Path], juego: Path | None) -> None:
             die("no encuentro la carpeta del juego: " + str(juego))
         shutil.copytree(juego, dest / "game", dirs_exist_ok=True, symlinks=True)
         return
+    if archive is not None:
+        if not archive.is_file():
+            die("no encuentro el dump: " + str(archive))
+        shutil.copy2(archive, dest / archive.name)
+        return
     if not pkgs:
-        die("para el dump hacen falta los .pkg del juego o una carpeta extraida (--juego).")
+        die("para el dump hacen falta los .pkg del juego, el .rar/.zip del dump "
+            "o una carpeta extraida (--juego).")
     for p in [*pkgs, *raps]:
         if not p.is_file():
             die("no encuentro " + str(p))
@@ -746,7 +805,6 @@ def parse_args(argv: list[str]):
     ap.add_argument("--clean", action="store_true")
     ap.add_argument("--debug", action="store_true")
     ap.add_argument("--no-install", action="store_true")
-    ap.add_argument("--no-pick", action="store_true")
     ap.add_argument("--no-verify", action="store_true")
     ap.add_argument("--toolbox", action="store_true")
     ap.add_argument("--distrobox", action="store_true")
@@ -762,7 +820,7 @@ def parse_args(argv: list[str]):
     if a.distrobox:
         a.backend = "distrobox"
     os.environ["GTI_BUILD_BACKEND"] = a.backend
-    picked = os.environ.get(PICKER_ENV)
+    picked = os.environ.get(DETECTED_ENV)
     if picked:
         try:
             extra = json.loads(picked)
@@ -789,9 +847,30 @@ def main(argv: list[str]) -> int:
     if args.exe:
         args.exe = str(Path(args.exe).resolve())
 
-    args.inputs = resolve_picker_inputs(args)
-    if args.inputs or args.pkg or args.rap or args.juego:
-        os.environ[PICKER_ENV] = json.dumps(
+    if not (args.exe or args.pkg or args.rap or args.juego or args.inputs):
+        say("Buscando el instalador y el dump en Descargas/Documentos...")
+        for folder in xdg_search_dirs():
+            say("  " + str(folder))
+        found = auto_detect_inputs()
+        if not found:
+            die("no encontre ni el zip del instalador ni el dump (.pkg + .rap) en "
+                "Descargas ni en Documentos.\n"
+                "  Pasalos como argumentos: build.py \"/ruta/Racing Club+ Instalador.zip\"\n"
+                "  o build.py --pkg juego.pkg --rap licencia.rap")
+        say("  encontrado: " + describe_detected(found))
+        if "package" in found:
+            args.inputs = [str(found["package"])]
+        elif "dump_archive" in found:
+            args.inputs = [str(found["dump_archive"])]
+        elif "juego" in found:
+            args.juego = str(found["juego"])
+        else:
+            args.pkg = [str(p) for p in found["pkgs"]]
+            args.rap = [str(p) for p in found["raps"]]
+        os.environ[DETECTED_ENV] = json.dumps(
+            {"inputs": args.inputs, "pkg": args.pkg, "rap": args.rap, "juego": args.juego})
+    elif args.inputs or args.pkg or args.rap or args.juego:
+        os.environ[DETECTED_ENV] = json.dumps(
             {"inputs": args.inputs, "pkg": args.pkg, "rap": args.rap, "juego": args.juego})
 
     os.chdir(ROOT)
@@ -847,11 +926,12 @@ def main(argv: list[str]) -> int:
             pkgs = [p for p in dumps if p.suffix.lower() == ".pkg"]
             raps = [p for p in dumps if p.suffix.lower() == ".rap"]
             juego = next((p for p in dumps if p.is_dir()), None)
-            stage_dump(pkgs, raps, juego)
+            archive = next((p for p in dumps if p.suffix.lower() in (".rar", ".zip")), None)
+            stage_dump(pkgs, raps, juego, archive)
         elif not ((ROOT / "re" / "EBOOT.elf").is_file() and
                   any((ROOT / "src" / "recomp" / "full").glob("*.cpp"))):
             die("no pasaste el instalador ni el dump. Usa --prebuilt, --pkg/--rap, "
-                "--juego o --exe, o volve a ejecutar build.py sin --no-pick.")
+                "--juego o --exe.")
     done_step("entradas en flatpak/stage/input")
 
     say("Paso 4/8: fuentes")

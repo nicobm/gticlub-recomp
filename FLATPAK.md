@@ -40,15 +40,18 @@ solo lo que elegís.
 python3 build.py
 ```
 
-Sin argumentos, `build.py` pregunta qué tenés y abre el **selector del portal**
-de Flatpak:
+Sin argumentos, `build.py` busca automáticamente en **`~/Descargas`** y
+**`~/Documentos`** (los XDG user dirs), sin abrir ninguna interfaz gráfica:
 
 1. **Paquete ya recompilado**: `Racing Club+ Instalador.zip` o la carpeta
    `Racing Club+/` (`Racing Club+.exe` + `juego/`).
 2. **Dump del juego**: los `.pkg` de PSN (juego + actualización 1.02 + pack de
-   coches opcional) y la licencia `.rap`, o una carpeta `NPEB00060` ya extraída.
-3. **Solo un `.exe`** ya compilado (`--exe`): el Flatpak se instala sin datos y
-   la primera ejecución los pide por el portal.
+   coches opcional) y la licencia `.rap`, una carpeta `NPEB00060` ya extraída, o
+   el `.rar`/`.zip` del dump (`GTI Club Rally Cote D'Azur PSN [NPEB-00060].rar`).
+
+Si encuentra el instalador, lo empaqueta (el dump no hace falta); si solo
+encuentra el dump, lo extrae y compila el juego dentro del sandbox de Flatpak.
+**No hay GUI**: es un solo script. También podés pasar las rutas explícitamente.
 
 También se pueden pasar las rutas directamente (en cualquier orden):
 
@@ -63,6 +66,9 @@ python3 build.py --pkg juego.pkg actualizacion-1.02.pkg \
 # juego ya extraído de los .pkg
 python3 build.py --juego "/ruta/NPEB00060"
 
+# .rar/.zip del dump de PSN
+python3 build.py "/ruta/GTI Club Rally Cote D'Azur PSN [NPEB-00060].rar"
+
 # solo el ejecutable (sin datos del juego)
 python3 build.py --exe "/ruta/Racing Club+.exe"
 
@@ -70,8 +76,9 @@ python3 build.py --exe "/ruta/Racing Club+.exe"
 python3 build.py @@ "/ruta/Racing Club+ Instalador.zip" @@
 ```
 
-`build.py` **no busca** en `~/Descargas` ni en `~/Documentos`: el selector del
-portal devuelve documentos (`/run/user/.../doc/...`) y solo esos se leen.
+`build.py` corre en el host y sí busca en `~/Descargas`/`~/Documentos` cuando
+no le pasás rutas. La **app** no lee esos directorios: si el Flatpak se
+construyó sin datos, el lanzador los pide por el portal de Flatpak.
 
 Qué hace:
 
@@ -112,7 +119,6 @@ También aparece en el menú como **Racing Club+**.
 | `--clean` | ignora la caché (build completo) |
 | `--debug` | instala el runtime `.Debug` (símbolos para `gdb`) |
 | `--no-install` | construye el Flatpak pero no lo instala |
-| `--no-pick` | no abre el selector del portal |
 | `--no-verify` | no comprueba el SHA1 oficial del `EBOOT` (solo desarrollo) |
 | `--jobs N` | trabajos en paralelo |
 | `--toolbox` / `--distrobox` | fuerza el backend |
@@ -229,9 +235,10 @@ flatpak run --user --command=sh io.github.nicobm.GtiClubRecomp
 
 ## Si venís de la versión anterior
 
-La versión anterior usaba `build-flatpak.py` y podía escanear
-`~/Descargas`/`~/Documentos`. Ahora todo pasa por `build.py` y el portal. Quitá
-una posible instalación de sistema para que `flatpak run` elija la de usuario:
+La versión anterior usaba `build-flatpak.py`. Ahora todo pasa por `build.py`,
+que busca las entradas en `~/Descargas`/`~/Documentos` o en las rutas que le
+pases. Quitá una posible instalación de sistema para que `flatpak run` elija la
+de usuario:
 
 ```sh
 flatpak uninstall --system io.github.nicobm.GtiClubRecomp
