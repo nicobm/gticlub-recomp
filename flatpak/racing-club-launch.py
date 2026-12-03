@@ -8,9 +8,9 @@ del juego se importan por el portal de documentos de Flatpak
 runtime, 100 % Wayland y sin red.
 
 Uso:
-  racing-club-launch                     # juega (pide el paquete la 1. vez)
-  racing-club-launch --import PAQUETE    # importa un .zip/.7z/.rar o carpeta
-  racing-club-launch -- --opcion-del-juego
+  racing-club-launch.py                  # juega (pide el paquete la 1. vez)
+  racing-club-launch.py --import PAQUETE # importa un .zip/.7z/.rar o carpeta
+  racing-club-launch.py -- --opcion-del-juego
 
 El paquete puede venir del portal: `flatpak run --file-forwarding ... @@ RUTA @@`.
 """

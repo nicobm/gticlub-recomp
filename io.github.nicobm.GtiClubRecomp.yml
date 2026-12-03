@@ -6,7 +6,7 @@ sdk-extensions:
   - org.freedesktop.Sdk.Extension.mingw-w64
 base: org.winehq.Wine
 base-version: stable-26.08
-command: racing-club-launch
+command: racing-club-launch.py
 finish-args:
   - --socket=wayland
   - --socket=pulseaudio
@@ -124,13 +124,13 @@ modules:
   - name: racing-club
     buildsystem: simple
     build-commands:
-      - install -Dm755 racing-club-launch /app/bin/racing-club-launch
+      - install -Dm755 racing-club-launch.py /app/bin/racing-club-launch.py
       - install -Dm644 io.github.nicobm.GtiClubRecomp.desktop /app/share/applications/io.github.nicobm.GtiClubRecomp.desktop
       - install -Dm644 io.github.nicobm.GtiClubRecomp.svg /app/share/icons/hicolor/scalable/apps/io.github.nicobm.GtiClubRecomp.svg
       - install -Dm644 io.github.nicobm.GtiClubRecomp.metainfo.xml /app/share/metainfo/io.github.nicobm.GtiClubRecomp.metainfo.xml
     sources:
       - type: file
-        path: flatpak/racing-club-launch
+        path: flatpak/racing-club-launch.py
       - type: file
         path: flatpak/io.github.nicobm.GtiClubRecomp.desktop
       - type: file
