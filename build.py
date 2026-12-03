@@ -802,7 +802,7 @@ def parse_args(argv: list[str]):
     cleaned = [a for a in argv if a != "@@"]
     ap = argparse.ArgumentParser(add_help=True,
                                  description="Construye e instala Racing Club+ como Flatpak (offline).")
-    ap.add_argument("inputs", nargs="*", help="paquete .zip o dump (.pkg/.rap/carpeta)")
+    ap.add_argument("inputs", nargs="*", help="paquete .zip o dump (.rar/.zip/.pkg/.rap/carpeta)")
     ap.add_argument("--verbose", "-v", action="store_true")
     ap.add_argument("--clean", action="store_true")
     ap.add_argument("--debug", action="store_true")
