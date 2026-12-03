@@ -72,7 +72,9 @@ game.
   run creates it and installs `flatpak`, `flatpak-builder` and the system
   Flathub refs **once**, with network. The desktop asks for authentication
   through polkit (no `sudo` in the terminal). After that the game build is
-  offline.
+  offline. The build uses the **system** installation for the SDK/runtime
+  (`flatpak-builder --system`); the app is installed per-user from the local
+  remote.
 - System refs (installed by the first run, or manually **once**):
   `org.freedesktop.Platform//26.08`, `org.freedesktop.Sdk//26.08`,
   `org.freedesktop.Platform.GL.default//26.08`,
