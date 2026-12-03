@@ -325,17 +325,24 @@ def ensure_tools() -> None:
             "    sudo dnf install -y flatpak flatpak-builder python3")
 
 
-def require_refs() -> None:
-    missing = []
-    for ref in BUILD_REFS:
-        if subprocess.run(["flatpak", "info", ref], stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL, check=False).returncode != 0:
-            missing.append(ref)
+def missing_refs() -> list[str]:
+    return [ref for ref in BUILD_REFS
+            if subprocess.run(["flatpak", "info", ref], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, check=False).returncode != 0]
+
+
+def ensure_host_refs() -> None:
+    """Instala los refs que falten en el SISTEMA, desde el host.
+
+    Se hace antes de entrar al contenedor: dentro de Toolbox, `sudo flatpak`
+    no puede escribir /var/lib/flatpak (el mount es del host). Es la unica
+    parte que usa red; el build del juego sigue siendo offline.
+    """
+    if in_container() or not which("flatpak"):
+        return
+    missing = missing_refs()
     if not missing:
         return
-
-    # Preparacion (una sola vez): los refs de Flathub van SIEMPRE al sistema,
-    # nunca al usuario. El build del juego sigue siendo offline despues.
     say("faltan refs de Flatpak; instalando en el sistema desde Flathub (una vez)...")
     remotes = subprocess.run(["flatpak", "remotes", "--system", "--columns=name"],
                              capture_output=True, text=True, check=False).stdout.splitlines()
@@ -343,14 +350,19 @@ def require_refs() -> None:
         run_checked([*sudo_cmd(), "flatpak", "remote-add", "--system", "--if-not-exists",
                      "flathub", FLATHUB_REPO])
     run_checked([*sudo_cmd(), "flatpak", "install", "--system", "-y", "flathub", *missing])
-
-    still = [ref for ref in missing
-             if subprocess.run(["flatpak", "info", ref], stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, check=False).returncode != 0]
+    still = missing_refs()
     if still:
         die("no pude instalar estos refs en el sistema:\n  " + "\n  ".join(still) +
             "\n  Instalalos a mano, con red, en el sistema (nunca en el usuario):\n"
             "    sudo flatpak install --system flathub " + " ".join(still))
+
+
+def require_refs() -> None:
+    missing = missing_refs()
+    if missing:
+        die("faltan refs de Flatpak:\n  " + "\n  ".join(missing) +
+            "\n  Instalalos en el sistema (nunca en el usuario):\n"
+            "    sudo flatpak install --system flathub " + " ".join(missing))
 
 
 # ------------------------------------------------------------------ buscar entradas (XDG)
@@ -906,6 +918,8 @@ def main(argv: list[str]) -> int:
         LOG = Path("/tmp/gticlub-recomp-build.log")
         LOG.write_text("", errors="ignore")
     atexit.register(lambda: LOG.unlink(missing_ok=True))
+
+    ensure_host_refs()
 
     say("Paso 1/8: contenedor de build")
     container_reexec([a for a in argv if a != "@@"])
