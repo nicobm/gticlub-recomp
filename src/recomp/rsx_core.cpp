@@ -11,13 +11,14 @@
 #include <cstdlib>
 #include <deque>
 #include <map>
+#include <unordered_set>
 #include <immintrin.h>
 
 namespace gti::recomp::netplay { bool in_room(); }
 namespace gti::recomp { void glyphs_update(); }   // button_glyphs.cpp
 namespace gti::recomp::netplay { std::string local_address(); std::string player_name(); int upnp_state(); }   // netplay.cpp
 namespace gti::recomp { bool host_input_text(const wchar_t* title, const wchar_t* prompt, std::string& value, int maxLen); }   // host_win.cpp
-namespace gti::recomp { void host_restart(); void host_report(const char* gpu); std::vector<std::string> host_camera_list(); void host_camera_stop(); bool host_toast_bitmap(const wchar_t* title, const wchar_t* name, const wchar_t* detail, uint32_t rgb, const uint8_t* png, size_t pngSize, int w, int h, uint32_t* out); }   // host_win.cpp
+namespace gti::recomp { void host_restart(); void host_report(const char* gpu); std::vector<std::string> host_camera_list(); void host_camera_stop(); bool host_toast_bitmap(const wchar_t* title, const wchar_t* name, const wchar_t* detail, uint32_t rgb, const uint8_t* png, size_t pngSize, int w, int h, uint32_t* out); bool host_loading_bitmap(const wchar_t* title, const wchar_t* count, const wchar_t* note, float frac, int w, int h, uint32_t* out); }   // host_win.cpp
 namespace gti::recomp::rsx {
 
 std::mutex g_logMx;
@@ -512,6 +513,19 @@ uint32_t swizzle_index(uint32_t x, uint32_t y, uint32_t lw, uint32_t lh) {   // 
 uint32_t ilog2(uint32_t v) { uint32_t r = 0; while ((1u << r) < v) ++r; return r; }
 
 // uploads (or finds) texture unit i; returns dimension code for the shader key and the coordinate scale
+static std::unordered_set<uint64_t> g_cubeFaces;
+void note_cube_faces(uint64_t key0, uint32_t faceStride) {
+    if (g_cubeFaces.count(key0)) return;
+    for (uint32_t k = 0; k < 6; ++k) g_cubeFaces.insert(key0 + uint64_t(k) * faceStride);
+}
+uint32_t target_detail(uint32_t ct, uint32_t zfmt, uint32_t colorLoc, uint32_t colorOff, uint32_t w, uint32_t h) {
+    static const uint32_t mul[4] = {1, 1, 2, 4};
+    const uint32_t m = mul[std::clamp(settings().detail, 1, 3)];
+    if (m == 1 || w != h || w > 2048) return 1;
+    if ((ct & 0x1f) == 0 && zfmt && w >= 512) return m;   // shadow map
+    if ((ct & 0x1f) == 1 && g_cubeFaces.count((uint64_t(colorLoc & 1) << 33) | colorOff)) return m;
+    return 1;
+}
 uint32_t texDimsOf(int i) {
     const uint32_t base = i < 8 ? 0x1a00 + 0x20 * i : 0x1b00 + 0x20 * (i - 8);
     const uint32_t fmtReg = R[(base + 4) >> 2];
@@ -662,6 +676,116 @@ void gather_draw_indices(std::vector<uint32_t>& idx, uint32_t& vmin, uint32_t& v
     vmin = lo; vmax = hi1 - 1;
 }
 
+// ------------------------------------------------------------------ shader preload
+// Every program a back end builds is recorded once (its vertex program words, fragment program bytes and the state
+// that enters its key) in progcache/programs.bin. At start, before the game draws, a loading screen rebuilds them
+// all through the back end's normal path, so the driver's compile cost (first play of an API, or after a driver
+// update emptied its cache) is paid there instead of as hitches in the game. PRELOAD=0 turns it off.
+static std::unordered_set<uint64_t> g_progKnown;
+static bool g_progLoaded = false, g_preloading = false;
+struct ProgRecord { uint64_t key; uint32_t vpStart, texDims, control; std::vector<uint32_t> vp; std::vector<uint8_t> fp; };
+static std::vector<ProgRecord> load_programs() {
+    std::vector<ProgRecord> out;
+    g_progLoaded = true;
+    FILE* f = std::fopen("progcache/programs.bin", "rb");
+    if (!f) return out;
+    for (;;) {
+        uint32_t h[7];   // magic, key lo, key hi, vpStart, vp words, texDims | control below, fp bytes
+        if (std::fread(h, 4, 7, f) != 7 || h[0] != 0x31504352u /* 'RCP1' */) break;
+        ProgRecord r;
+        r.key = uint64_t(h[1]) | uint64_t(h[2]) << 32; r.vpStart = h[3];
+        uint32_t tc[2];
+        if (h[4] > 512 * 4 || h[6] > 0x10000 || std::fread(tc, 4, 2, f) != 2) break;
+        r.texDims = tc[0]; r.control = tc[1];
+        r.vp.resize(h[4]); r.fp.resize(h[6]);
+        if (std::fread(r.vp.data(), 4, h[4], f) != h[4] || std::fread(r.fp.data(), 1, h[6], f) != h[6]) break;
+        if (g_progKnown.insert(r.key).second) out.push_back(std::move(r));
+    }
+    std::fclose(f);
+    return out;
+}
+void note_program(uint64_t key, uint32_t vpStart, uint32_t fpEa, uint32_t texDims, uint32_t control) {
+    if (g_preloading) return;
+    if (!g_progLoaded) load_programs();
+    if (!g_progKnown.insert(key).second) return;
+    uint32_t n = 0;
+    while (vpStart + n < 512) { ++n; if (vpCode[(vpStart + n - 1) * 4 + 3] & 1) break; }
+    const uint32_t fsz = fp_size(fpEa);
+    if (fsz > 0x10000) return;
+    static bool dirMade = false;
+    if (!dirMade) { dirMade = true; SDL_CreateDirectory("progcache"); }
+    FILE* f = std::fopen("progcache/programs.bin", "ab");
+    if (!f) return;
+    const uint32_t h[9] = {0x31504352u, uint32_t(key), uint32_t(key >> 32), vpStart, n * 4, 0, fsz, texDims, control};
+    // (layout: 7 header words with h[5] unused, then texDims and control)
+    std::fwrite(h, 4, 9, f);
+    std::fwrite(vpCode + vpStart * 4, 4, n * 4, f);
+    std::fwrite(C.mem + fpEa, 1, fsz, f);
+    std::fclose(f);
+}
+
+static void preload_screen(int done, int total, int stage) {
+    static uint64_t last = 0;
+    const uint64_t now = SDL_GetTicks();
+    if (done < total && now - last < 33) return;
+    last = now;
+    SDL_PumpEvents();
+    int ww = 1280, wh = 720;
+    SDL_GetWindowSizeInPixels(win, &ww, &wh);
+    static const uint64_t first = now;
+    if (now - first < 250 && done < total) return;   // a fast preload (warm driver cache) shows nothing
+    const int W = std::clamp(ww * 42 / 100, 420, 1100), H = W * 21 / 100;
+    static std::vector<uint32_t> px;
+    px.resize(size_t(W) * H);
+    const int lang = std::clamp(settings().language, 1, 5) - 1;   // EN FR ES DE IT
+    static const wchar_t* l1[5] = {L"Preparing shaders", L"Pr\u00e9paration des shaders", L"Preparando shaders", L"Shader werden vorbereitet", L"Preparazione degli shader"};
+    static const wchar_t* l3[5] = {L"Only the first time and after a driver update", L"Seulement la premi\u00e8re fois et apr\u00e8s une mise \u00e0 jour du pilote",
+                                   L"Solo la primera vez y tras actualizar el driver", L"Nur beim ersten Start und nach einem Treiber-Update",
+                                   L"Solo la prima volta e dopo un aggiornamento del driver"};
+    wchar_t l2[64];
+    std::swprintf(l2, 64, stage == 0 ? L"%d / %d" : L"Vulkan %d / %d", done, total);
+    Overlay o;
+    if (host_loading_bitmap(l1[lang], l2, l3[lang], total ? float(std::min(done, total)) / float(total) : 1.f, W, H, px.data())) {
+        o.px = px.data(); o.w = W; o.h = H; o.changed = true;
+        o.dw = W; o.dh = H; o.dx = (ww - W) / 2; o.dy = (wh - H) / 2;
+    }
+    Overlay none;
+    const Overlay ovl[2] = {o, none};
+    B->new_frame();
+    B->present(Display{0xffffffffu, 0, 0, 0}, ww, wh, ovl, 2);
+}
+
+static void preload_shaders() {
+    const char* env = std::getenv("PRELOAD");
+    if (env && std::atoi(env) == 0) return;
+    std::vector<ProgRecord> recs = load_programs();
+    if (recs.empty()) return;
+    const uint64_t t0 = SDL_GetPerformanceCounter();
+    std::vector<uint32_t> vpSave(vpCode, vpCode + 512 * 4);
+    const uint32_t scratch = C.localAddr + 0x0ff00000u;   // end of RSX local memory, unused this early; restored below
+    std::vector<uint8_t> fpSave(C.mem + scratch, C.mem + scratch + 0x10000);
+    g_preloading = true;
+    const int total = int(recs.size());
+    for (int i = 0; i < total; ++i) {
+        const ProgRecord& r = recs[size_t(i)];
+        if (r.vpStart >= 512 || r.vpStart * 4 + r.vp.size() > 512 * 4) continue;
+        std::memcpy(vpCode + r.vpStart * 4, r.vp.data(), r.vp.size() * 4); ++vpGen;
+        std::memcpy(C.mem + scratch, r.fp.data(), r.fp.size());
+        B->preload_program(r.vpStart, scratch, r.texDims, r.control);
+        preload_screen(i + 1 - B->preload_left(), total, 0);
+    }
+    while (int left = B->preload_left()) { preload_screen(total - left, total, 0); SDL_Delay(5); }
+    std::memcpy(vpCode, vpSave.data(), vpSave.size() * 4); ++vpGen;
+    std::memcpy(C.mem + scratch, fpSave.data(), fpSave.size());
+    const int extra = B->preload_extra();
+    while (int left = B->preload_left()) { preload_screen(extra - left, extra, 1); SDL_Delay(5); }
+    if (const char* hold = std::getenv("PRELOADTEST"))   // debug: show the screen for n seconds (half full)
+        for (uint64_t end = SDL_GetTicks() + uint64_t(std::atoi(hold)) * 1000; SDL_GetTicks() < end; SDL_Delay(30)) preload_screen(total / 2, total, 0);
+    g_preloading = false;
+    RLOG("[preload] %d programs + %d pipelines, %.0f ms\n", total, extra,
+         double(SDL_GetPerformanceCounter() - t0) * 1000.0 / double(SDL_GetPerformanceFrequency()));
+}
+
 // ------------------------------------------------------------------ window
 // The back end: OpenGL (0) or Direct3D 11 (1), menu option "Renderizador" (read at start).
 static void init_window() {
@@ -682,6 +806,7 @@ static void init_window() {
     }
     if (!win) return;
     if (settings().fullscreen) set_display_mode(settings().fullscreen);
+    preload_shaders();
     ready = true;
 }
 
@@ -731,10 +856,10 @@ uint32_t texture_epoch() { return g_texEpoch.load(std::memory_order_relaxed); }
 // tab. The ids are those of menu_change.
 static bool menuOpen = std::getenv("MENUTEST") != nullptr, menuDirty = true;   // MENUTEST=1 (debug): open from the start
 enum MenuId { mScreen = 1, mScale, mHz, mRefresh, mLang, mFps, mVsync, mSound, mAniso, mStream, mFxaa, mSharpen, mCamera, mApi, mApply, mReport, mQuit, mButtons,
-              mOnline, mOnName, mOnIp, mOnMine };
-static const int kMenuOrder[] = {mScreen, mScale, mHz, mRefresh, mVsync,   mApi, mFxaa, mSharpen, mAniso,   mLang, mSound, mButtons, mCamera, mStream, mFps,
+              mOnline, mOnName, mOnIp, mOnMine, mFsr, mDetail };
+static const int kMenuOrder[] = {mScreen, mScale, mHz, mRefresh, mVsync,   mApi, mFxaa, mFsr, mSharpen, mAniso, mDetail,   mLang, mSound, mButtons, mCamera, mStream, mFps,
                                  mOnline, mOnName, mOnIp, mOnMine,   mApply, mReport, mQuit};
-static const int kMenuTabStart[] = {0, 5, 9, 15, 19, 22};
+static const int kMenuTabStart[] = {0, 5, 11, 17, 21, 24};
 static const wchar_t* const kMenuTabs[] = {L"Pantalla", L"Gráficos", L"Juego", L"Online", L"Sistema"};
 static const int kMenuCount = int(sizeof kMenuOrder / sizeof kMenuOrder[0]), kMenuTabCount = 5;
 static int menuSel = std::getenv("MENUTEST") ? std::clamp(std::atoi(std::getenv("MENUTEST")) - 1, 0, int(sizeof kMenuOrder / sizeof kMenuOrder[0]) - 1) : 0;   // index in kMenuOrder (MENUTEST=n: the n-th)
@@ -758,7 +883,9 @@ static void menu_change(int dir) {
         case mSound: s.sound ^= 1; break;
         case mAniso: s.aniso = dir ? std::clamp(s.aniso + dir, 0, 4) : (s.aniso + 1) % 5; B->textures_changed(); break;   // the texture cache keeps sampler state: rebuild it
         case mStream: s.streaming ^= 1; break;
-        case mFxaa: s.fxaa ^= 1; break;
+        case mFxaa: s.fxaa = (s.fxaa + (dir ? dir : 1) + 3) % 3; break;
+        case mFsr: s.fsr ^= 1; break;
+        case mDetail: s.detail = dir ? std::clamp(s.detail + dir, 1, 3) : s.detail % 3 + 1; break;
         case mSharpen: s.sharpen = (s.sharpen + (dir ? dir : 1) + 4) % 4; break;
         case mCamera: { const int n = int(g_menuCams.size()) + 1; s.camera = (s.camera + (dir ? dir : 1) + n) % n; host_camera_stop(); break; }   // the game opens it again with the new one
         case mApi: s.renderer = (s.renderer + (dir ? dir : 1) + 3) % 3; break;
@@ -837,8 +964,12 @@ static void menu_overlay(int ww, int wh, Overlay& o) {
                     hp = L"Sincroniza cada imagen con el refresco del monitor: sin cortes horizontales (tearing), a cambio de un poco más de retardo."; break;
                 case mApi: r = choice(L"API gráfica", api[std::clamp(s.renderer, 0, 2)], true, s.renderer != b0.renderer, note.c_str());
                     hp = L"Con qué se dibuja el juego. Las tres se ven igual; si una da problemas con tu tarjeta gráfica, prueba otra."; break;
-                case mFxaa: r = toggle(L"Antialiasing (FXAA)", s.fxaa);
-                    hp = L"Suaviza los dientes de sierra de los bordes en la imagen final."; break;
+                case mFxaa: r = choice(L"Antialiasing", s.fxaa == 0 ? L"No" : s.fxaa == 1 ? L"FXAA" : L"SMAA");
+                    hp = L"Suaviza los dientes de sierra de los bordes en la imagen final. SMAA es más nítido y preciso que FXAA (cuesta un poco más a la tarjeta gráfica)."; break;
+                case mDetail: r = choice(L"Sombras y reflejos", s.detail <= 1 ? L"Original" : s.detail == 2 ? L"Alto (x2)" : L"Ultra (x4)");
+                    hp = L"Resolución de las sombras y de los reflejos de los coches. Más alto: bordes de sombra más finos y reflejos más nítidos (Ultra pide una tarjeta gráfica potente)."; break;
+                case mFsr: r = toggle(L"Reescalado AMD FSR 1", s.fsr);
+                    hp = L"Cuando la ventana es más grande que la resolución interna, amplía la imagen con AMD FSR 1 en lugar del filtro normal: más nítida, sin dientes. Ideal para equipos que juegan a resolución x1."; break;
                 case mSharpen: r = choice(L"Nitidez", sh[std::clamp(s.sharpen, 0, 3)]);
                     hp = L"Realza los detalles de la imagen final. Va bien junto al antialiasing, que la suaviza un poco."; break;
                 case mAniso: r = choice(L"Filtrado anisótropo", an[std::clamp(s.aniso, 0, 4)]);

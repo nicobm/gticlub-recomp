@@ -78,6 +78,10 @@ def leaders_of(code, base, size):
 
 
 CH = 1024   # bytes per chunk function (256 instructions)
+# Exit points (tools/spu_exits/<ea>.txt, hex LS addresses): the fast code returns to the dispatcher whenever it
+# reaches one (fall-through or branch), so a native hook (g_spuHle) sees that pc; entering it from the dispatcher
+# runs the SPU code as usual.
+EXITS = set()
 
 
 def gen_lines(code, base, size, slow, leaders):
@@ -96,7 +100,7 @@ def gen_lines(code, base, size, slow, leaders):
 
     def jump(t):
         t &= 0x3fffc
-        if not slow and tgt_ok(t) and (t - base) // CH == cur[0]:
+        if not slow and tgt_ok(t) and (t - base) // CH == cur[0] and t not in EXITS:
             return f'goto L_{t:x};'
         return f'return 0x{t:x}u;' if tgt_ok(t) else f'return 0x{0x80000000 | t:x}u;'
 
@@ -106,6 +110,8 @@ def gen_lines(code, base, size, slow, leaders):
         npc = (pc + 4) & 0x3ffff
         rt, ra, rb = w & 0x7f, (w >> 7) & 0x7f, (w >> 14) & 0x7f
         cur[0] = (pc - base) // CH
+        if not slow and pc in EXITS and pc != base + (pc - base) // CH * CH:
+            E(f'  return 0x{pc:x}u;')
         if slow or pc in leaders:
             E(f'L_{pc:x}:')
         exit_here = f'return 0x{0x80000000 | pc:x}u;'
@@ -467,6 +473,13 @@ def gen(read, ea, size, base):
             line = line.split('#')[0].strip()
             if line and base <= int(line, 16) < end:
                 leaders.add(int(line, 16) & ~3)
+    EXITS.clear()
+    ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'spu_exits', f'{ea:x}.txt')
+    if os.path.exists(ex):
+        for line in open(ex):
+            line = line.split('#')[0].strip()
+            if line and base <= int(line, 16) < end:
+                EXITS.add(int(line, 16) & ~3); leaders.add(int(line, 16) & ~3)
     fn = f'spu_{ea:x}'
     nch = (size + CH - 1) // CH
     files = []

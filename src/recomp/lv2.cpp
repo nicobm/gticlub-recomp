@@ -29,6 +29,7 @@
 
 namespace gti::recomp::netplay { bool in_room(); }
 namespace gti::recomp::netplay { struct Callback { uint32_t opd; int nargs; uint64_t a[8]; }; bool enabled(); bool hle(PPU& c, const char* module, const std::string& n); void set_errno_addr(uint32_t a); std::vector<Callback> take_callbacks(); }   // netplay.cpp
+namespace gti::recomp { namespace spurt { struct Q; } uint32_t reverb_native(spurt::Q* __restrict r, uint8_t* ls); uint32_t reverb_native2(spurt::Q* __restrict r, uint8_t* ls); uint32_t reverb_native3(spurt::Q* __restrict r, uint8_t* ls); }   // reverb_native.cpp
 namespace gti::recomp { void glyphs_patch_read(const std::string& hostPath, uint64_t fileOff, uint8_t* dst, size_t n); }   // button_glyphs.cpp
 namespace gti::recomp { bool host_camera_available(int choice); bool host_camera_start(int choice); void host_camera_stop(); uint32_t host_camera_read(uint8_t* dst, uint32_t cap, int format, int w, int h, uint32_t& frame); }   // host_camera.cpp
 namespace gti::recomp { void ripprof_register_thread(const char* name); void host_sleep_us(uint64_t us); void host_thread_priority_high(); void host_thread_core(bool own); void host_timer_init(); int host_display_hz(); bool host_set_refresh(int hz); void host_restore_refresh(); bool host_wait_refresh(); }   // ripprof.cpp, host_win.cpp   // ripprof.cpp
@@ -1060,6 +1061,49 @@ static uint32_t edge_cull_capture(spurt::Q* __restrict r, Spu& s, uint32_t pc) {
     if (pc == 0x4400) mine = -1;
     return pc;
 }
+// The reverb's hot loops done natively (reverb_native.cpp): LS 0x3099c-0x30da0 and 0x2fc64-0x2fe48.
+// REVNATIVE=0: SPU code; REVCHECK=1: both (the native one on a copy), comparing the local store and the registers
+// used afterwards at the exit.
+static std::atomic<uint64_t> g_revChecks{0}, g_revBad{0};
+static uint32_t reverb_hle(spurt::Q* __restrict r, Spu& s, uint32_t pc) {
+    struct Loop { uint32_t entry, exit; uint32_t (*fn)(spurt::Q* __restrict, uint8_t*); int live[10]; };
+    static const Loop loops[3] = {
+        {0x3099c, 0x30da0, ::gti::recomp::reverb_native, {23, 24, 60, 25, 69, 77, 75, 76, 91, -1}},
+        {0x2fc64, 0x2fe48, ::gti::recomp::reverb_native2, {42, 18, 35, 25, 26, -1, -1, -1, -1, -1}},
+        // (+200: first word only; the other words of the two counters are never used)
+        {0x2f7f8, 0x2fa90, ::gti::recomp::reverb_native3, {48, 31, 27, 26, 25, 29, 24, 23, 22, 33}},
+    };
+    static const int extra3[3] = {32, 228, 242};
+    static const bool check = std::getenv("REVCHECK") != nullptr;
+    static thread_local std::vector<uint8_t> cls;
+    static thread_local spurt::Q cr[128];
+    static thread_local const Loop* pending = nullptr;
+    for (const Loop& l : loops) {
+        if (pc == l.entry) {
+            if (!check) return l.fn(r, s.ls);
+            cls.assign(s.ls, s.ls + Spu::LS_SIZE);
+            std::memcpy(cr, r, sizeof cr);
+            l.fn(cr, cls.data());
+            pending = &l;
+            return pc;
+        }
+        if (pc == l.exit && pending == &l) {
+            pending = nullptr;
+            bool bad = std::memcmp(cls.data(), s.ls, Spu::LS_SIZE) != 0;
+            for (int k : l.live) if (k >= 0) bad |= std::memcmp(&cr[k], &r[k], 16) != 0;
+            if (l.entry == 0x2f7f8) for (int k : extra3) bad |= k >= 200 ? cr[k - 200].w[0] != r[k - 200].w[0] : std::memcmp(&cr[k], &r[k], 16) != 0;
+            const uint64_t n = ++g_revChecks;
+            if (bad && g_revBad++ < 5) {
+                uint32_t first = 0; while (first < Spu::LS_SIZE && cls[first] == s.ls[first]) ++first;
+                LOG("[revcheck] MISMATCH in loop %x, block %llu: first LS difference at 0x%x\n", l.entry, (unsigned long long)n, first);
+                for (int k : l.live) if (k >= 0 && std::memcmp(&cr[k], &r[k], 16)) LOG("[revcheck]   r%d native %08x %08x %08x %08x spu %08x %08x %08x %08x\n", k, cr[k].w[0], cr[k].w[1], cr[k].w[2], cr[k].w[3], r[k].w[0], r[k].w[1], r[k].w[2], r[k].w[3]);
+            }
+            if ((n & 8191) == 0) LOG("[revcheck] %llu blocks, %llu mismatched\n", (unsigned long long)n, (unsigned long long)g_revBad.load());
+        }
+    }
+    return pc;
+}
+
 // FNCAP=entry,return,dir,seconds,n (hex LS addresses): the same capture for any Edge routine that only works on the
 // local store -> dir/fn_NNNN_in.bin / _out.bin (tool: fn_replay). Native culling keeps running around it.
 static uint32_t g_fnCapEntry = 0, g_fnCapRet = 0;
@@ -1929,6 +1973,7 @@ void run_task(Task* t, uint32_t elf, uint64_t a0, uint64_t a1, uint64_t tsArgs, 
     const spurt::Compiled* cpMain = std::getenv("NOSPUREC") ? nullptr : spurt::find_compiled(elf + 0x100);
     const spurt::Compiled* cpAtrac = std::getenv("NOSPUREC") ? nullptr : spurt::find_compiled(0xa7ac00);   // flashATRAC.pic at LS 0x32980
     const spurt::Compiled* cpMod = std::getenv("NOSPUREC") ? nullptr : spurt::find_compiled(0xbce880);   // mstream_dsp_reverb.pic
+    if (!std::getenv("REVNATIVE") || std::atoi(std::getenv("REVNATIVE")) != 0) { spurt::g_spuHle[(0xbce880u >> 4) % 64] = jobs::reverb_hle; spurt::g_spuHlePcs[(0xbce880u >> 4) % 64][0] = 0x3099c; spurt::g_spuHlePcs[(0xbce880u >> 4) % 64][1] = 0x30da0; spurt::g_spuHlePcs[(0xbce880u >> 4) % 64][2] = 0x2fc64; spurt::g_spuHlePcs[(0xbce880u >> 4) % 64][3] = 0x2fe48; spurt::g_spuHlePcs[(0xbce880u >> 4) % 64][4] = 0x2f7f8; spurt::g_spuHlePcs[(0xbce880u >> 4) % 64][5] = 0x2fa90; }
     if (cpMain && !std::memcmp(s.ls + cpMain->lsBase, G->mem + cpMain->eaBin, cpMain->size)) { s.compiled = cpMain->fn; s.compiledLo = cpMain->lsBase; s.compiledHi = cpMain->lsBase + cpMain->size; }
     if (std::getenv("SNDTRACE")) s.mfcTrace = 4000;
     if (std::getenv("ATRACHLE")) {   // debug: ATRACHLE=1 uses our decoder even when the system's module is loaded (A/B tests)

@@ -66,6 +66,12 @@ VpInfo translate_vp(const uint32_t* code, uint32_t start);
 FpInfo translate_fp(uint32_t ea, uint32_t texDims, uint32_t control);   // texDims: 2 bits per sampler (texDimsOf)
 uint64_t fp_walk(uint32_t ea, uint64_t h, std::vector<float>* consts);
 uint32_t fp_size(uint32_t ea);                 // bytes of the fragment program, inline constants included
+// a back end built a new program: remember its inputs (progcache/programs.bin) for the start-up preload
+void note_program(uint64_t key, uint32_t vpStart, uint32_t fpEa, uint32_t texDims, uint32_t control);
+// extra resolution (menu: shadows and reflections) of a render target: the shadow map (depth only, square) and
+// the faces of the cube maps the cars reflect (registered by note_cube_faces when a cube is bound)
+uint32_t target_detail(uint32_t ct, uint32_t zfmt, uint32_t colorLoc, uint32_t colorOff, uint32_t w, uint32_t h);
+void note_cube_faces(uint64_t key0, uint32_t faceStride);
 uint32_t texDimsOf(int i);                     // 0 = 2D, 1 = cube, 2 = 3D, 3 = depth compare (shadow map)
 uint32_t swizzle_index(uint32_t x, uint32_t y, uint32_t lw, uint32_t lh);
 uint32_t ilog2(uint32_t v);
@@ -97,6 +103,11 @@ struct Backend {
     virtual void textures_changed() = 0;   // an option that changes sampler state (anisotropy)
     virtual const char* gpu_name() = 0;
     virtual const char* api_name() = 0;     // "OpenGL", "DirectX 11" (window title, problem report)
+    // Shader preload at start (loading screen): build one program seen in an earlier session (the same get_program
+    // as a draw), then the back end's own extra work (Vulkan pipelines); preload_left = background jobs not done yet.
+    virtual void preload_program(uint32_t vpStart, uint32_t fpEa, uint32_t texDims, uint32_t control) { (void)vpStart; (void)fpEa; (void)texDims; (void)control; }
+    virtual int preload_extra() { return 0; }
+    virtual int preload_left() { return 0; }
 };
 Backend* make_gl_backend();
 Backend* make_d3d11_backend();

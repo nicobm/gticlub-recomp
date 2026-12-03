@@ -1,4 +1,7 @@
 // RSX -> OpenGL 4.5 back end (see rsx_core.h).
+#include "AreaTex.h"
+#include "SearchTex.h"
+#include "post_src.inc"
 #include "recomp/rsx_core.h"
 #include "recomp/settings.h"
 #include "recomp/lv2.h"
@@ -204,6 +207,7 @@ static Program* get_program(uint32_t vpStart, uint32_t fpEa, uint32_t texDims, u
     if (it != programs.end()) return &it->second;
     Program& p = programs[key];
     p.key = key;
+    note_program(key, vpStart, fpEa, texDims, control);
     ++g_progBuilds;
     TickScope progTime(g_progTicks);
     const uint64_t pt0 = SDL_GetPerformanceCounter();
@@ -330,6 +334,7 @@ static bool bind_target() {
     uint32_t ax, ay;
     aa_factors(aa, ax, ay);
     if (clipX + clipW == 1280 && clipY + clipH == 720) { const uint32_t sc = uint32_t(settings().scale); ax *= sc; ay *= sc; }   // internal resolution: the full-screen surfaces only
+    else { const uint32_t m = target_detail(R[0x220 >> 2], zfmt, R[0x194 >> 2], R[0x210 >> 2], clipX + clipW, clipY + clipH); ax *= m; ay *= m; }   // shadow map, reflections
     const uint32_t w = (clipX + clipW) * ax, h = (clipY + clipH) * ay;
     if (!w || !h) return false;
     const uint32_t ct = R[0x220 >> 2];
@@ -552,18 +557,21 @@ static void bind_texture_impl(int i, float* tsc) {
     if (cube) {   // cube map whose faces are render targets (the environment the cars and windows reflect)
         const uint32_t faceStride = (w * h * 4 + 127) & ~127u;
         const uint64_t key0 = (uint64_t(loc) << 33) | off;
+        uint32_t cw = w, ch = h;
+        note_cube_faces(key0, faceStride);
+        if (auto fs = surfaces.find(key0); fs != surfaces.end() && fs->second.w > w) { cw = fs->second.w; ch = fs->second.h; }   // faces at a higher detail
         if (surfaces.find(key0) != surfaces.end()) {
             struct RenderedCube { GLuint id = 0; uint64_t built = ~0ull; uint32_t w = 0, h = 0; };
             static std::map<uint64_t, RenderedCube> rcubes;
             static GLuint copyFbo = 0;
             RenderedCube& rc = rcubes[key0];
-            if (!rc.id || rc.w != w || rc.h != h) {
+            if (!rc.id || rc.w != cw || rc.h != ch) {
                 ++g_texGen;
                 if (rc.id) glDeleteTextures(1, &rc.id);
                 glGenTextures(1, &rc.id);
                 glBindTexture(GL_TEXTURE_CUBE_MAP, rc.id);
-                for (int k = 0; k < 6; ++k) glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + k, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-                rc.w = w; rc.h = h; rc.built = ~0ull;
+                for (int k = 0; k < 6; ++k) glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + k, 0, GL_RGBA8, cw, ch, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                rc.w = cw; rc.h = ch; rc.built = ~0ull;
             }
             glBindTexture(GL_TEXTURE_CUBE_MAP, rc.id);
             if (rc.built != frameNo) {   // once per frame: the faces are drawn before the scene that uses them
@@ -574,7 +582,7 @@ static void bind_texture_impl(int i, float* tsc) {
                     auto it = surfaces.find(key0 + uint64_t(k) * faceStride);
                     if (it == surfaces.end()) continue;
                     glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, it->second.tex, 0);
-                    glCopyTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + k, 0, 0, 0, 0, 0, GLsizei(std::min(w, it->second.w)), GLsizei(std::min(h, it->second.h)));
+                    glCopyTexSubImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + k, 0, 0, 0, 0, 0, GLsizei(std::min(cw, it->second.w)), GLsizei(std::min(ch, it->second.h)));
                 }
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, cur.fbo);
             }
@@ -1282,6 +1290,38 @@ static const char* const kSharpFs =
     "  vec3 wgt = amp * (-1.0 / mix(8.0, 5.0, u_p.z));\n"
     "  o = vec4(clamp((c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt), 0.0, 1.0), 1.0);\n"
     "}\n";
+// SMAA 1x (units 15, 14, 13) and AMD FSR 1 EASU: see third_party/smaa and third_party/fsr1
+static std::string smaa_fs(const char* main) {
+    return std::string("#version 450 core\nuniform vec4 u_p;\n#define SMAA_RT_METRICS u_p\n#define SMAA_GLSL_4 1\n#define SMAA_PRESET_HIGH 1\n"
+                       "#define SMAA_INCLUDE_VS 1\n#define SMAA_INCLUDE_PS 1\n") + kSmaaSrc + "\nin vec2 uv; out vec4 o;\n" + main;
+}
+static std::string easu_fs() {
+    return std::string("#version 450 core\n#define A_GPU 1\n#define A_GLSL 1\n") + kFfxASrc +
+        "\nlayout(binding = 15) uniform sampler2D src;\nuniform vec4 conf[4];\n#define FSR_EASU_F 1\n"
+        "AF4 FsrEasuRF(AF2 p) { return textureGather(src, p, 0); }\nAF4 FsrEasuGF(AF2 p) { return textureGather(src, p, 1); }\n"
+        "AF4 FsrEasuBF(AF2 p) { return textureGather(src, p, 2); }\n" + kFsr1Src +
+        "\nout vec4 o;\nvoid main() { AF3 c; FsrEasuF(c, AU2(gl_FragCoord.xy), floatBitsToUint(conf[0]), floatBitsToUint(conf[1]), floatBitsToUint(conf[2]), floatBitsToUint(conf[3])); o = vec4(c, 1.0); }\n";
+}
+// an RGBA8 texture with its framebuffer, made again when the size changes
+struct PostTarget { GLuint tex = 0, fbo = 0; int w = 0, h = 0; };
+static void post_target(PostTarget& t, int w, int h) {
+    if (t.tex && t.w == w && t.h == h) return;
+    if (!t.tex) { glGenTextures(1, &t.tex); glGenFramebuffers(1, &t.fbo); }
+    glBindTexture(GL_TEXTURE_2D, t.tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t.tex, 0);
+    const GLenum b0 = GL_COLOR_ATTACHMENT0; glDrawBuffers(1, &b0);
+    t.w = w; t.h = h;
+}
+static void bind_unit(int unit, GLuint tex) {
+    glActiveTexture(GL_TEXTURE0 + unit);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
 static GLuint post_program(const char* fs) {
     const GLuint p = glCreateProgram();
     const GLuint v = compile(GL_VERTEX_SHADER, kPostVs, "post vertex"), f = compile(GL_FRAGMENT_SHADER, fs, "post fragment");
@@ -1294,8 +1334,10 @@ static GLuint post_program(const char* fs) {
 // Draws the display buffer `src` (sw x sh) into the window rectangle; false when the passes are off or unusable
 static bool post_present(GLuint src, int sw, int sh, int dx, int dy, int dw, int dh) {
     const Settings& st = settings();
-    if (!st.fxaa && !st.sharpen) return false;
+    if (!st.fxaa && !st.sharpen && !(st.fsr && (dw > sw || dh > sh))) return false;
     static GLuint fxaaProg = 0, sharpProg = 0, mid = 0, midFbo = 0, pvao = 0;
+    static GLuint smaaEdge = 0, smaaWeight = 0, smaaBlend = 0, easuProg = 0, areaTex = 0, searchTex = 0;
+    static PostTarget edgeT, blendT, smaaOut, upT;
     static GLint fxaaP = -1, sharpP = -1;
     static int midW = 0, midH = 0;
     static bool tried = false;
@@ -1305,6 +1347,22 @@ static bool post_present(GLuint src, int sw, int sh, int dx, int dy, int dw, int
         if (fxaaProg) fxaaP = glGetUniformLocation(fxaaProg, "u_p");
         if (sharpProg) sharpP = glGetUniformLocation(sharpProg, "u_p");
         glGenVertexArrays(1, &pvao); glGenFramebuffers(1, &midFbo);
+        smaaEdge = post_program(smaa_fs("layout(binding = 15) uniform sampler2D colorTex;\n"
+            "void main() { vec4 off[3]; SMAAEdgeDetectionVS(uv, off); o = vec4(SMAALumaEdgeDetectionPS(uv, off, colorTex), 0.0, 0.0); }\n").c_str());
+        smaaWeight = post_program(smaa_fs("layout(binding = 15) uniform sampler2D edgesTex; layout(binding = 14) uniform sampler2D areaTex;\n"
+            "layout(binding = 13) uniform sampler2D searchTex;\n"
+            "void main() { vec2 pix; vec4 off[3]; SMAABlendingWeightCalculationVS(uv, pix, off); o = SMAABlendingWeightCalculationPS(uv, pix, off, edgesTex, areaTex, searchTex, vec4(0.0)); }\n").c_str());
+        smaaBlend = post_program(smaa_fs("layout(binding = 15) uniform sampler2D colorTex; layout(binding = 14) uniform sampler2D blendTex;\n"
+            "void main() { vec4 off; SMAANeighborhoodBlendingVS(uv, off); o = SMAANeighborhoodBlendingPS(uv, off, colorTex, blendTex); }\n").c_str());
+        easuProg = post_program(easu_fs().c_str());
+        if (smaaEdge && smaaWeight && smaaBlend) {
+            glGenTextures(1, &areaTex); glBindTexture(GL_TEXTURE_2D, areaTex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, AREATEX_WIDTH, AREATEX_HEIGHT, 0, GL_RG, GL_UNSIGNED_BYTE, areaTexBytes);
+            glGenTextures(1, &searchTex); glBindTexture(GL_TEXTURE_2D, searchTex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, 0, GL_RED, GL_UNSIGNED_BYTE, searchTexBytes);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        }
     }
     if (!fxaaProg || !sharpProg) return false;
     ++g_texGen;   // unit 15 is rebound here
@@ -1312,7 +1370,22 @@ static bool post_present(GLuint src, int sw, int sh, int dx, int dy, int dw, int
     glBindVertexArray(pvao);
     glActiveTexture(GL_TEXTURE0 + 15);
     GLuint img = src;
-    if (st.fxaa) {
+    int iw = sw, ih = sh;
+    if (st.fxaa == 2 && smaaEdge && smaaWeight && smaaBlend && areaTex) {
+        post_target(edgeT, sw, sh); post_target(blendT, sw, sh); post_target(smaaOut, sw, sh);
+        const float p[4] = {1.f / sw, 1.f / sh, float(sw), float(sh)};
+        glViewport(0, 0, sw, sh);
+        glBindFramebuffer(GL_FRAMEBUFFER, edgeT.fbo); glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT);
+        bind_unit(15, src); glUseProgram(smaaEdge); glUniform4fv(glGetUniformLocation(smaaEdge, "u_p"), 1, p); glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindFramebuffer(GL_FRAMEBUFFER, blendT.fbo); glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT);
+        bind_unit(15, edgeT.tex); bind_unit(14, areaTex); bind_unit(13, searchTex);
+        glUseProgram(smaaWeight); glUniform4fv(glGetUniformLocation(smaaWeight, "u_p"), 1, p); glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindFramebuffer(GL_FRAMEBUFFER, smaaOut.fbo);
+        bind_unit(15, src); bind_unit(14, blendT.tex);
+        glUseProgram(smaaBlend); glUniform4fv(glGetUniformLocation(smaaBlend, "u_p"), 1, p); glDrawArrays(GL_TRIANGLES, 0, 3);
+        glActiveTexture(GL_TEXTURE0 + 15);
+        img = smaaOut.tex;
+    } else if (st.fxaa) {
         if (!mid || midW != sw || midH != sh) {
             if (!mid) glGenTextures(1, &mid);
             glBindTexture(GL_TEXTURE_2D, mid);
@@ -1334,13 +1407,25 @@ static bool post_present(GLuint src, int sw, int sh, int dx, int dy, int dw, int
         glDrawArrays(GL_TRIANGLES, 0, 3);
         img = mid;
     }
+    if (st.fsr && easuProg && (dw > sw || dh > sh)) {   // stays upside down like the display buffer: the last pass flips it
+        post_target(upT, dw, dh);
+        glBindFramebuffer(GL_FRAMEBUFFER, upT.fbo);
+        glViewport(0, 0, dw, dh);
+        bind_unit(15, img);
+        glUseProgram(easuProg);
+        const float v[16] = {float(sw) / dw, float(sh) / dh, 0.5f * sw / dw - 0.5f, 0.5f * sh / dh - 0.5f, 1.f / sw, 1.f / sh, 1.f / sw, -1.f / sh,
+                             -1.f / sw, 2.f / sh, 1.f / sw, 2.f / sh, 0.f, 4.f / sh, 0.f, 0.f};   // FsrEasuCon
+        glUniform4fv(glGetUniformLocation(easuProg, "conf"), 4, v);   // the shader reads the bits as uint
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        img = upT.tex; iw = dw; ih = dh;
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(dx, dy, dw, dh);
     glBindTexture(GL_TEXTURE_2D, img);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glUseProgram(sharpProg);
     static const float amount[4] = {0.f, 0.3f, 0.6f, 1.f};
-    const float p[4] = {1.f / sw, 1.f / sh, amount[std::clamp(st.sharpen, 0, 3)], 0};
+    const float p[4] = {1.f / iw, 1.f / ih, amount[std::clamp(st.sharpen, 0, 3)], 0};
     glUniform4fv(sharpP, 1, p);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glViewport(0, 0, dw, dh);
@@ -1572,6 +1657,9 @@ struct GlBackend final : Backend {
     void textures_changed() override { ++g_texGen; }
     const char* gpu_name() override { return reinterpret_cast<const char*>(glGetString(0x1F01 /* GL_RENDERER */)); }
     const char* api_name() override { return "OpenGL"; }
+    void preload_program(uint32_t vpStart, uint32_t fpEa, uint32_t texDims, uint32_t control) override {
+        if (Program* p = get_program(vpStart, fpEa, texDims, control); p && p->pending) finish_program(*p, true);
+    }
 };
 Backend* make_gl_backend() { static GlBackend b; return &b; }
 
