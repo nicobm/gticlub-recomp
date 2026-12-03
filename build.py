@@ -325,8 +325,8 @@ def require_refs() -> None:
             missing.append(ref)
     if missing:
         die("faltan refs de Flatpak (el build no usa red):\n  " + "\n  ".join(missing) +
-            "\n  Instalalos una vez, con red, en el usuario:\n"
-            "    flatpak install --user flathub " + " ".join(missing))
+            "\n  Instalalos una vez, con red, en el sistema (nunca en el usuario):\n"
+            "    flatpak install --system flathub " + " ".join(missing))
 
 
 # ------------------------------------------------------------------ buscar entradas (XDG)

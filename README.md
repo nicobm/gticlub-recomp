@@ -70,11 +70,19 @@ game.
 - `toolbox` **or** `distrobox` (on Fedora atomic editions, Toolbox), with
   `flatpak` and `flatpak-builder` installed **once**. The build itself never
   installs anything.
-- User refs installed **once** (with network):
+- System refs installed **once** (with network):
   `org.freedesktop.Platform//26.08`, `org.freedesktop.Sdk//26.08`,
   `org.freedesktop.Platform.GL.default//26.08`,
   `org.winehq.Wine//stable-26.08` and
-  `org.freedesktop.Sdk.Extension.mingw-w64//26.08`.
+  `org.freedesktop.Sdk.Extension.mingw-w64//26.08`:
+
+  ```sh
+  flatpak install --system flathub \
+      org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 \
+      org.freedesktop.Platform.GL.default//26.08 \
+      org.winehq.Wine//stable-26.08 \
+      org.freedesktop.Sdk.Extension.mingw-w64//26.08
+  ```
 - **No network during the build:** all sources are in the repository
   (`flatpak/sources/`), `flatpak-builder` runs with `--disable-download`, and
   the game has no network permission either. `build.py` only reads the inputs

@@ -16,7 +16,7 @@ paquete se importan por el **portal de documentos** de Flatpak
 
 - Un contenedor de build (`toolbox` en Fedora atomic, `distrobox` en el
   resto) con `flatpak` y `flatpak-builder` instalados **una sola vez**.
-- Refs de **usuario** instalados **una sola vez** (con red):
+- Refs de **sistema** instalados **una sola vez** (con red; nunca de usuario):
   - `org.freedesktop.Platform//26.08`
   - `org.freedesktop.Sdk//26.08`
   - `org.freedesktop.Platform.GL.default//26.08`
@@ -24,7 +24,7 @@ paquete se importan por el **portal de documentos** de Flatpak
   - `org.freedesktop.Sdk.Extension.mingw-w64//26.08` (toolchain del build)
 
   ```sh
-  flatpak install --user flathub \
+  flatpak install --system flathub \
       org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 \
       org.freedesktop.Platform.GL.default//26.08 \
       org.winehq.Wine//stable-26.08 \
