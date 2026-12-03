@@ -161,9 +161,9 @@ and prepares Wine in:
 ~/.var/app/io.github.nicobm.GtiClubRecomp/data/wineprefix
 ```
 
-If the Flatpak was built **without** game data (`--exe`), the first launch asks
-for the package: open the `.zip` with **Racing Club+** (right click → Open
-with), or pass it through the document portal:
+If the Flatpak was built **without** game data (`--exe`), the first launch needs
+the package: open the `.zip` with **Racing Club+** (right click → Open with),
+or pass it through the document portal:
 
 ```sh
 flatpak run --file-forwarding --user io.github.nicobm.GtiClubRecomp \
@@ -187,7 +187,6 @@ The manifest is deliberately minimal:
 | `--socket=pulseaudio` | sound |
 | `--device=dri` | GPU |
 | `--device=input` | gamepads |
-| `--env=GTK_USE_PORTAL=1` | the file chooser goes through the portal |
 
 What it does **not** have:
 
@@ -200,9 +199,9 @@ What it does **not** have:
 
 The game only writes to its own Flatpak data directory
 (`~/.var/app/io.github.nicobm.GtiClubRecomp`), which Flatpak always allows.
-A file you pick in the portal is exposed as a document
-(`/run/user/.../doc/...`) only for the chosen path; the launcher copies it into
-that private directory.
+A file passed with `flatpak run --file-forwarding` is exposed as a document
+(`/run/user/.../doc/...`) only for that path; the launcher copies it into the
+private directory.
 
 ## Building from source
 
@@ -210,7 +209,8 @@ that private directory.
 runs **inside the Flatpak build sandbox** with the SDK extension
 `org.freedesktop.Sdk.Extension.mingw-w64`; it cross-compiles a Windows `.exe`.
 There is no native Linux build and nothing is compiled on the host or in the
-container.
+container. The manifest invokes the **same `build.py`** with `--module` inside
+the sandbox: normal mode orchestrates, `--module` generates/compiles.
 
 With a dump (or with `re/` and `src/recomp/full/`, `src/recomp/spu_gen/`
 already generated), the `racing-club-game` module runs the whole chain:
@@ -240,7 +240,6 @@ If you only want to recompile a `.exe` and package it separately, pass
 | Script | What it does |
 |---|---|
 | `build.py` | The only entry point: stages, builds and installs the Flatpak. |
-| `flatpak/game-module.py` | Internal: runs inside `flatpak-builder` to generate/compile the game. |
 | `tools/ps3crypt.py` | Extracts `.pkg` and decrypts `EBOOT.BIN` with the `.rap` (Windows CNG or `python-cryptography`). |
 | `tools/prepare_re.py`, `tools/ppc2cpp.py`, `tools/spu2cpp.py` | Generate the recompiled C++ from your own game. |
 | `tools/accel_cmp.py` | Compares the port's acceleration with the original. |
@@ -501,7 +500,7 @@ permission. The menu may appear, but it will not connect. See
 | `src/render/` | OpenGL renderer of the PC port. |
 | `src/recomp/` | PS3 system layer (LV2), SPU, RSX renderers, audio, settings. |
 | `src/tools/` | `recomp_boot`, `ep3tool`, tests and tools. |
-| `flatpak/` | Launcher, portal picker, internal game module, `.desktop`, icon, metainfo and vendored sources. |
+| `flatpak/` | Launcher, internal game module, `.desktop`, icon, metainfo and vendored sources. |
 | `tools/*.py` | Reverse engineering, exporters, `ps3crypt.py` and generators. |
 | `io.github.nicobm.GtiClubRecomp.yml` | Flatpak manifest (built from `flatpak/stage/`). |
 | `flatpak/stage/`, `prebuilt/`, `paquetes/`, `re/`, `src/recomp/full/`, `src/recomp/spu_gen/` | Build stage, inputs and generated code (ignored by git). |

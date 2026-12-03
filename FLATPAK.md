@@ -9,8 +9,8 @@ offline**.
 
 El Flatpak es **100 % Wayland**, **sin red**, **sin acceso al home**, a
 `~/Documentos` ni a `~/Descargas`. Los ficheros del juego que no van dentro del
-paquete se piden por el **portal de Flatpak** (`GTK_USE_PORTAL=1`), que expone
-solo lo que elegís.
+paquete se importan por el **portal de documentos** de Flatpak
+(`--file-forwarding`), que expone solo la ruta que elegís.
 
 ## Requisitos
 
@@ -99,9 +99,10 @@ Qué hace:
    localmente, `flatpak update` no tiene nada que descargar. Para actualizarla,
    volvé a ejecutar `build.py`.
 
-No hay un segundo build: `build.py` es el único punto de entrada;
-`flatpak/game-module.py` es un módulo interno que corre dentro de
-`flatpak-builder`.
+No hay un segundo build: `build.py` es el único archivo. En el host orquesta
+(contenedor, stage, `flatpak-builder`); dentro del sandbox, el manifiesto lo
+vuelve a llamar como `python3 build.py --module` para generar y compilar el
+juego.
 
 Al terminar:
 
@@ -177,7 +178,6 @@ cerrado posible:
 | `--socket=pulseaudio` | sonido |
 | `--device=dri` | GPU |
 | `--device=input` | mandos |
-| `--env=GTK_USE_PORTAL=1` | el selector de ficheros va por el portal |
 
 Y **no** tiene:
 
@@ -195,21 +195,21 @@ El juego solo escribe en su propio directorio de datos de Flatpak
 
 ### El portal
 
-El selector es `GtkFileChooserNative` (`flatpak/gti-file-picker.cpp`) y usa
-`org.freedesktop.portal.FileChooser`. El portal corre **fuera** del sandbox:
-puede ver todo el home, pero a la app solo le entrega el fichero elegido, como
-documento en `/run/user/.../doc/...`. El lanzador lo copia a su carpeta privada
-y el documento se puede revocar cuando termine.
+La app no abre un selector propio: usa el **portal de documentos** de Flatpak.
+El portal corre **fuera** del sandbox y a la app solo le entrega el fichero
+elegido, como documento en `/run/user/.../doc/...`. El lanzador lo copia a su
+carpeta privada y el documento se puede revocar cuando termine.
 
-Desde una terminal, la forma equivalente es:
+Desde una terminal:
 
 ```sh
 flatpak run --file-forwarding --user io.github.nicobm.GtiClubRecomp \
     @@ "/ruta/Racing Club+ Instalador.zip" @@
 ```
 
-`--file-forwarding` es el mismo portal de documentos: no hace falta darle a la
-app `--filesystem=home`.
+También podés abrir el `.zip` con **Racing Club+** (clic derecho → Abrir con):
+el escritorio le pasa el fichero por el mismo portal. `--file-forwarding` es el
+portal de documentos: no hace falta darle a la app `--filesystem=home`.
 
 ### Depurar con gdb
 

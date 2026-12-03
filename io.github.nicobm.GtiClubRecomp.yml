@@ -16,7 +16,6 @@ finish-args:
   - --nofilesystem=home
   - --nofilesystem=xdg-documents
   - --nofilesystem=xdg-download
-  - --env=GTK_USE_PORTAL=1
 cleanup:
   - /include
   - /lib/*.a
@@ -109,7 +108,7 @@ modules:
       ldflags: -L/usr/lib/sdk/mingw-w64/lib
       ldflags-override: true
     build-commands:
-      - python3 game-module.py
+      - python3 build.py --module
     sources:
       - type: dir
         path: flatpak/stage/src
@@ -118,18 +117,9 @@ modules:
         path: flatpak/stage/input
         dest: input
       - type: file
-        path: flatpak/game-module.py
+        path: build.py
       - type: file
         path: flatpak/stage/input/stamp.txt
-
-  - name: racing-club-picker
-    buildsystem: simple
-    build-commands:
-      - g++ -O2 -o gti-file-picker gti-file-picker.cpp $(pkg-config --cflags --libs gtk+-3.0)
-      - install -Dm755 gti-file-picker /app/bin/gti-file-picker
-    sources:
-      - type: file
-        path: flatpak/gti-file-picker.cpp
 
   - name: racing-club
     buildsystem: simple

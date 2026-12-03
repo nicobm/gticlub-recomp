@@ -2,15 +2,14 @@
 """Lanzador de Racing Club+ dentro del Flatpak.
 
 El Flatpak no tiene acceso al home, a ~/Descargas ni a ~/Documentos: los datos
-del juego se piden por el portal de Flatpak (selector GtkFileChooserNative o
-`flatpak run --file-forwarding ... @@ paquete @@`) y se copian a la carpeta de
-datos privada de la app. A partir de ahi el juego corre con el Wine del
+del juego se importan por el portal de documentos de Flatpak
+(`flatpak run --file-forwarding ... @@ paquete @@`, o abriendo el paquete con
+"Racing Club+") y se copian a la carpeta de datos privada de la app. A partir de ahi el juego corre con el Wine del
 runtime, 100 % Wayland y sin red.
 
 Uso:
   racing-club-launch                     # juega (pide el paquete la 1. vez)
   racing-club-launch --import PAQUETE    # importa un .zip/.7z/.rar o carpeta
-  racing-club-launch --folder            # abre el selector de carpeta
   racing-club-launch -- --opcion-del-juego
 
 El paquete puede venir del portal: `flatpak run --file-forwarding ... @@ RUTA @@`.
@@ -158,22 +157,7 @@ def verificar_eboot():
         warn("si es tu copia, arranca con --env=RACING_CLUB_SKIP_VERIFY=1.")
 
 
-def _picker(folder=False):
-    picker = "/app/bin/gti-file-picker"
-    if not os.access(picker, os.X_OK):
-        return None
-    env = dict(os.environ, GTK_USE_PORTAL="1")
-    cmd = [picker] + (["--folder"] if folder else [])
-    r = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, env=env)
-    if r.returncode == 0:
-        path = (r.stdout or "").strip().splitlines()
-        return path[0] if path else None
-    if r.returncode == 3:
-        warn("no hay sesion grafica para abrir el selector.")
-    return None
-
-
-def asegurar_juego(pedido, folder=False):
+def asegurar_juego(pedido):
     # 1) Datos incluidos en el Flatpak al construirlo (build.py con paquete o dump).
     if _valido(SRC_GAME) and not _valido(GAME_DIR):
         say("copiando el juego a la carpeta de datos (primera vez)...")
@@ -185,8 +169,6 @@ def asegurar_juego(pedido, folder=False):
         path = pedido
         if not path and os.environ.get("RACING_CLUB_PACKAGE"):
             path = os.environ["RACING_CLUB_PACKAGE"]
-        if not path and not os.environ.get("RACING_CLUB_NO_PICK"):
-            path = _picker(folder)
         if not path:
             warn("faltan los datos del juego.")
             warn("abri el paquete con Racing Club+ (boton derecho > Abrir con),")
@@ -276,7 +258,6 @@ def elegir_renderizador(is_virtio):
 
 def main(argv):
     pedido = ""
-    folder = False
     game_args = []
     i = 0
     while i < len(argv):
@@ -294,10 +275,6 @@ def main(argv):
             pedido = argv[i + 1]
             i += 2
             continue
-        if arg == "--folder":
-            folder = True
-            i += 1
-            continue
         if arg in ("-h", "--help"):
             print(__doc__.strip())
             return 0
@@ -308,7 +285,7 @@ def main(argv):
         i += 1
 
     os.makedirs(BASE_DIR, exist_ok=True)
-    if asegurar_juego(pedido, folder) != 0:
+    if asegurar_juego(pedido) != 0:
         return 1
 
     if not os.environ.get("WAYLAND_DISPLAY"):
