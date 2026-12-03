@@ -18,7 +18,8 @@ paquete se importan por el **portal de documentos** de Flatpak
 - Un contenedor de build (`toolbox` en Fedora atomic, `distrobox` en el
   resto). La primera ejecución lo crea e instala `flatpak-builder` dentro.
 - Refs de **sistema** instalados **una sola vez** (con red; nunca de usuario).
-  `build.py` los instala solo si faltan:
+  `build.py` los instala solo si faltan. La autenticación la pide el
+  escritorio por polkit (diálogo de GNOME), no `sudo` en la terminal:
   - `org.freedesktop.Platform//26.08`
   - `org.freedesktop.Sdk//26.08`
   - `org.freedesktop.Platform.GL.default//26.08`

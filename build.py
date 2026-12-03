@@ -334,9 +334,10 @@ def missing_refs() -> list[str]:
 def ensure_host_refs() -> None:
     """Instala los refs que falten en el SISTEMA, desde el host.
 
-    Se hace antes de entrar al contenedor: dentro de Toolbox, `sudo flatpak`
-    no puede escribir /var/lib/flatpak (el mount es del host). Es la unica
-    parte que usa red; el build del juego sigue siendo offline.
+    Se hace antes de entrar al contenedor: las operaciones --system dentro de
+    Toolbox no pueden escribir /var/lib/flatpak (el mount es del host). No usa
+    sudo: flatpak pide autenticacion por polkit (el dialogo del escritorio).
+    Es la unica parte que usa red; el build del juego sigue siendo offline.
     """
     if in_container() or not which("flatpak"):
         return
@@ -347,14 +348,22 @@ def ensure_host_refs() -> None:
     remotes = subprocess.run(["flatpak", "remotes", "--system", "--columns=name"],
                              capture_output=True, text=True, check=False).stdout.splitlines()
     if "flathub" not in [r.strip() for r in remotes]:
-        run_checked([*sudo_cmd(), "flatpak", "remote-add", "--system", "--if-not-exists",
-                     "flathub", FLATHUB_REPO])
-    run_checked([*sudo_cmd(), "flatpak", "install", "--system", "-y", "flathub", *missing])
+        # remote-add no pasa por flatpak-system-helper: pkexec usa el dialogo
+        # de polkit de GNOME en vez de pedir la contrasena por consola.
+        if which("pkexec"):
+            run_checked(["pkexec", "flatpak", "remote-add", "--system", "--if-not-exists",
+                         "flathub", FLATHUB_REPO])
+        else:
+            run_checked(["flatpak", "remote-add", "--system", "--if-not-exists",
+                         "flathub", FLATHUB_REPO])
+    # flatpak install --system usa polkit/flatpak-system-helper: sin sudo, el
+    # escritorio muestra su dialogo de autenticacion.
+    run_checked(["flatpak", "install", "--system", "-y", "flathub", *missing])
     still = missing_refs()
     if still:
         die("no pude instalar estos refs en el sistema:\n  " + "\n  ".join(still) +
             "\n  Instalalos a mano, con red, en el sistema (nunca en el usuario):\n"
-            "    sudo flatpak install --system flathub " + " ".join(still))
+            "    flatpak install --system flathub " + " ".join(still))
 
 
 def require_refs() -> None:
@@ -362,7 +371,7 @@ def require_refs() -> None:
     if missing:
         die("faltan refs de Flatpak:\n  " + "\n  ".join(missing) +
             "\n  Instalalos en el sistema (nunca en el usuario):\n"
-            "    sudo flatpak install --system flathub " + " ".join(missing))
+            "    flatpak install --system flathub " + " ".join(missing))
 
 
 # ------------------------------------------------------------------ buscar entradas (XDG)

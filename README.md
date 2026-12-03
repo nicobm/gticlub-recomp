@@ -70,7 +70,9 @@ game.
 
 - `toolbox` **or** `distrobox` (on Fedora atomic editions, Toolbox). The first
   run creates it and installs `flatpak`, `flatpak-builder` and the system
-  Flathub refs **once**, with network. After that the game build is offline.
+  Flathub refs **once**, with network. The desktop asks for authentication
+  through polkit (no `sudo` in the terminal). After that the game build is
+  offline.
 - System refs (installed by the first run, or manually **once**):
   `org.freedesktop.Platform//26.08`, `org.freedesktop.Sdk//26.08`,
   `org.freedesktop.Platform.GL.default//26.08`,
