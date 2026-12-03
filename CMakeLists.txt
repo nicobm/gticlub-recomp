@@ -9,6 +9,19 @@ endif()
 
 find_package(SDL3 REQUIRED CONFIG)
 find_package(ZLIB REQUIRED)
+# The vendored SDL3 MinGW package is a DLL (SDL3::SDL3); a static SDL3 (the old
+# bundled toolchain) is also accepted. When it is the shared one, SDL3.dll is
+# shipped next to the .exe.
+if(TARGET SDL3::SDL3-static)
+  set(GTI_SDL3 SDL3::SDL3-static)
+else()
+  set(GTI_SDL3 SDL3::SDL3)
+endif()
+if(TARGET ZLIB::ZLIBSTATIC)
+  set(GTI_ZLIB ZLIB::ZLIBSTATIC)
+else()
+  set(GTI_ZLIB ZLIB::ZLIB)
+endif()
 
 add_library(gti_formats STATIC
   src/formats/ep3.cpp
@@ -16,7 +29,7 @@ add_library(gti_formats STATIC
   src/formats/gcm_texture.cpp
 )
 target_include_directories(gti_formats PUBLIC src)
-target_link_libraries(gti_formats PUBLIC ZLIB::ZLIB)
+target_link_libraries(gti_formats PUBLIC ${GTI_ZLIB})
 
 add_executable(gtiport WIN32
   src/main.cpp
@@ -27,7 +40,7 @@ add_executable(gtiport WIN32
   src/audio/vag.cpp
   src/audio/engine_audio.cpp
 )
-target_link_libraries(gtiport PRIVATE gti_formats SDL3::SDL3-static opengl32)
+target_link_libraries(gtiport PRIVATE gti_formats ${GTI_SDL3} opengl32)
 
 # SPU interpreter test bench
 add_executable(spu_test src/tools/spu_test.cpp src/recomp/spu.cpp)
@@ -115,7 +128,7 @@ endif()
 if(RECOMP_FULL_SRC)
   # whole game booted natively from its entry point (system layer: src/recomp/lv2.cpp)
   add_executable(recomp_boot src/tools/recomp_boot.cpp src/recomp/guest.cpp src/recomp/lv2.cpp src/recomp/netplay.cpp src/recomp/spu.cpp src/recomp/rsx_core.cpp src/recomp/rsx_gl.cpp src/recomp/rsx_d3d11.cpp src/recomp/rsx_vulkan.cpp src/recomp/ripprof.cpp src/recomp/host_win.cpp src/recomp/button_glyphs.cpp src/recomp/settings.cpp src/recomp/audio_out.cpp src/recomp/atrac3.cpp src/recomp/host_camera.cpp src/recomp/edge_cull.cpp src/recomp/edge_native.cpp src/recomp/reverb_native.cpp ${SPU_GEN_SRC})
-  target_link_libraries(recomp_boot PRIVATE recomp_full gti_formats SDL3::SDL3-static opengl32)
+  target_link_libraries(recomp_boot PRIVATE recomp_full gti_formats ${GTI_SDL3} opengl32)
   target_include_directories(recomp_boot PRIVATE third_party/vulkan/include third_party/glslang)
   # post-processing shader sources (SMAA, AMD FSR 1; MIT) as string literals for the three back ends
   file(READ ${CMAKE_SOURCE_DIR}/third_party/smaa/SMAA.hlsl GTI_SMAA_SRC)

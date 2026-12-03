@@ -2,24 +2,31 @@
 
 The user's own game: GTI Club+ (NPEB00060) .pkg files + their .rap licences -> plain files + EBOOT.elf.
 Algorithms and public constants as in RPCS3 (GPLv2, rpcs3/Crypto: unpkg.cpp, unself.cpp, key_vault.cpp/.h).
-AES comes from Windows (bcrypt.dll through ctypes): no Python package to install, and fast enough for ~500 MB.
+AES uses Windows CNG (bcrypt.dll) on Windows; on Linux it uses python-cryptography when present and
+the `openssl` command otherwise, so the same code works offline inside the Flatpak build sandbox.
 
 usage:  python ps3crypt.py list <file.pkg>
         python ps3crypt.py extract <file.pkg> <out folder>          (files go to <out>/<TITLE_ID>/...)
         python ps3crypt.py self <EBOOT.BIN> <EBOOT.elf> <licence.rap>
 """
-import ctypes, os, struct, sys, zlib
-from ctypes import wintypes
+import ctypes, os, struct, subprocess, sys, zlib
 
-# ------------------------------------------------------------------ AES (Windows CNG)
-_bc = ctypes.WinDLL('bcrypt')
-_bc.BCryptOpenAlgorithmProvider.argtypes = [ctypes.POINTER(ctypes.c_void_p), wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.ULONG]
-_bc.BCryptSetProperty.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_void_p, wintypes.ULONG, wintypes.ULONG]
-_bc.BCryptGenerateSymmetricKey.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p, wintypes.ULONG, ctypes.c_char_p, wintypes.ULONG, wintypes.ULONG]
-for _f in (_bc.BCryptEncrypt, _bc.BCryptDecrypt):
-    _f.argtypes = [ctypes.c_void_p, ctypes.c_char_p, wintypes.ULONG, ctypes.c_void_p, ctypes.c_void_p, wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG), wintypes.ULONG]
-_bc.BCryptDestroyKey.argtypes = [ctypes.c_void_p]
+# ------------------------------------------------------------------ AES
+# Windows uses the built-in CNG provider (no Python package). Linux/macOS use
+# python-cryptography, which is what the Flatpak build container installs.
+_bc = None
 _algs = {}
+try:
+    from ctypes import wintypes
+    _bc = ctypes.WinDLL('bcrypt')
+    _bc.BCryptOpenAlgorithmProvider.argtypes = [ctypes.POINTER(ctypes.c_void_p), wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.ULONG]
+    _bc.BCryptSetProperty.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_void_p, wintypes.ULONG, wintypes.ULONG]
+    _bc.BCryptGenerateSymmetricKey.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p, wintypes.ULONG, ctypes.c_char_p, wintypes.ULONG, wintypes.ULONG]
+    for _f in (_bc.BCryptEncrypt, _bc.BCryptDecrypt):
+        _f.argtypes = [ctypes.c_void_p, ctypes.c_char_p, wintypes.ULONG, ctypes.c_void_p, ctypes.c_void_p, wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG), wintypes.ULONG]
+    _bc.BCryptDestroyKey.argtypes = [ctypes.c_void_p]
+except (ImportError, AttributeError, OSError):
+    _bc = None
 
 
 def _alg(mode):
@@ -32,7 +39,7 @@ def _alg(mode):
     return _algs[mode]
 
 
-def _aes(mode, key, data, iv=None, decrypt=False):
+def _aes_bcrypt(mode, key, data, iv=None, decrypt=False):
     k = ctypes.c_void_p()
     if _bc.BCryptGenerateSymmetricKey(_alg(mode), ctypes.byref(k), None, 0, bytes(key), len(key), 0): raise OSError('BCrypt key')
     try:
@@ -44,6 +51,41 @@ def _aes(mode, key, data, iv=None, decrypt=False):
         return out.raw[:n.value]
     finally:
         _bc.BCryptDestroyKey(k)
+
+
+def _aes_cryptography(mode, key, data, iv=None, decrypt=False):
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    if mode == 'ChainingModeECB':
+        m = modes.ECB()
+    elif mode == 'ChainingModeCBC':
+        m = modes.CBC(bytes(iv))
+    else:
+        raise OSError('unsupported AES mode: ' + mode)
+    op = Cipher(algorithms.AES(bytes(key)), m).decryptor() if decrypt else Cipher(algorithms.AES(bytes(key)), m).encryptor()
+    return op.update(bytes(data)) + op.finalize()
+
+
+def _aes_openssl(mode, key, data, iv=None, decrypt=False):
+    """Offline fallback: openssl(1), which the Flatpak SDK ships."""
+    alg = 'aes-128-ecb' if mode == 'ChainingModeECB' else 'aes-128-cbc'
+    cmd = ['openssl', 'enc', '-' + alg, '-K', bytes(key).hex(), '-nopad']
+    if decrypt:
+        cmd.append('-d')
+    if iv is not None:
+        cmd += ['-iv', bytes(iv).hex()]
+    r = subprocess.run(cmd, input=bytes(data), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if r.returncode != 0:
+        raise OSError('openssl AES: ' + r.stderr.decode('utf-8', 'replace').strip())
+    return r.stdout
+
+
+def _aes(mode, key, data, iv=None, decrypt=False):
+    if _bc is not None:
+        return _aes_bcrypt(mode, key, data, iv, decrypt)
+    try:
+        return _aes_cryptography(mode, key, data, iv, decrypt)
+    except ImportError:
+        return _aes_openssl(mode, key, data, iv, decrypt)
 
 
 def ecb_enc(key, data): return _aes('ChainingModeECB', key, data)

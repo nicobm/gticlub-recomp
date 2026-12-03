@@ -1,104 +1,100 @@
 # Racing Club+ como Flatpak
 
-`build-flatpak.py` empaqueta el **juego ya recompilado** (`Racing Club+.exe` +
-`juego/`) en un Flatpak que lo ejecuta con **Wine** sobre **Wayland**. El Wine
-lo aporta el runtime `org.winehq.Wine` del propio Flatpak: no se instala Wine
-en el host. No compila el recomp de nuevo, no usa RPCS3 y no necesita el
-toolchain de mingw.
+`build.py` es el único punto de entrada. Prepara las entradas y ejecuta
+`flatpak-builder`; el juego se genera y compila **dentro del sandbox de
+flatpak-builder** (nunca en el host ni en el contenedor) con la extensión
+`org.freedesktop.Sdk.Extension.mingw-w64`, y el Flatpak resultante se instala
+en el **usuario** sobre la base `org.winehq.Wine`. El build es **100 %
+offline**.
 
-El paquete del recompilado incluye:
-
-```
-Racing Club+/Racing Club+.exe
-Racing Club+/juego/EBOOT.elf
-Racing Club+/juego/USRDIR/data
-Racing Club+/juego/USRDIR/shadercache
-Racing Club+/dev_flash/...
-Racing Club+/dev_hdd0/...
-Racing Club+/glcache/...
-Racing Club+/gtiport.ini
-```
-
-El script extrae solo esa carpeta del zip, verifica el `EBOOT.elf` oficial
-(SHA1 `e9faf331...`) y la empaqueta. `Racing Club+.exe` es el juego completo
-(menú, carreras, opciones).
+El Flatpak es **100 % Wayland**, **sin red**, **sin acceso al home**, a
+`~/Documentos` ni a `~/Descargas`. Los ficheros del juego que no van dentro del
+paquete se piden por el **portal de Flatpak** (`GTK_USE_PORTAL=1`), que expone
+solo lo que elegís.
 
 ## Requisitos
 
-- Un zip con el juego recompilado (`Racing Club+ Instalador.zip`) en XDG
-  Downloads o Documents, o pasarle la ruta. El `.rar`/`.zip` del ROM es
-  opcional; se acepta e ignora si el paquete ya trae el juego.
-- `flatpak` y `flatpak-builder` en el host. En Fedora Atomic el script entra
-  (o crea) el contenedor Toolbox `gticlub-recomp` y los instala dentro con
-  `sudo dnf`; usá `GTI_TOOLBOX=otro-nombre` para elegir otro contenedor. Sin
-  Toolbox (Debian, Arch, Alpine, Fedora normal, ...) no toca el host: imprime
-  el comando del gestor de paquetes detectado.
-- Los runtimes de **usuario** de Flathub:
+- Un contenedor de build (`toolbox` en Fedora atomic, `distrobox` en el
+  resto) con `flatpak` y `flatpak-builder` instalados **una sola vez**.
+- Refs de **usuario** instalados **una sola vez** (con red):
   - `org.freedesktop.Platform//26.08`
-  - `org.freedesktop.Sdk//26.08` (solo para `flatpak-builder`)
+  - `org.freedesktop.Sdk//26.08`
+  - `org.freedesktop.Platform.GL.default//26.08`
   - `org.winehq.Wine//stable-26.08` (el Wine que ejecuta el juego)
+  - `org.freedesktop.Sdk.Extension.mingw-w64//26.08` (toolchain del build)
 
-El script los instala en el usuario si faltan; **no pide sudo**.
+  ```sh
+  flatpak install --user flathub \
+      org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08 \
+      org.freedesktop.Platform.GL.default//26.08 \
+      org.winehq.Wine//stable-26.08 \
+      org.freedesktop.Sdk.Extension.mingw-w64//26.08
+  ```
+- **Nada de red durante el build:** las fuentes están vendorizadas en
+  `flatpak/sources/`, `flatpak-builder` corre con `--disable-download` y el
+  juego no tiene permiso de red.
 
 ## Uso
 
 ```sh
-python3 build-flatpak.py
+python3 build.py
 ```
 
-Si el zip no está en Downloads/Documents:
+Sin argumentos, `build.py` pregunta qué tenés y abre el **selector del portal**
+de Flatpak:
+
+1. **Paquete ya recompilado**: `Racing Club+ Instalador.zip` o la carpeta
+   `Racing Club+/` (`Racing Club+.exe` + `juego/`).
+2. **Dump del juego**: los `.pkg` de PSN (juego + actualización 1.02 + pack de
+   coches opcional) y la licencia `.rap`, o una carpeta `NPEB00060` ya extraída.
+3. **Solo un `.exe`** ya compilado (`--exe`): el Flatpak se instala sin datos y
+   la primera ejecución los pide por el portal.
+
+También se pueden pasar las rutas directamente (en cualquier orden):
 
 ```sh
-python3 build-flatpak.py "/ruta/Racing Club+ Instalador.zip"
+# paquete recompilado
+python3 build.py "/ruta/Racing Club+ Instalador.zip"
+
+# dump: .pkg + .rap
+python3 build.py --pkg juego.pkg actualizacion-1.02.pkg \
+    --rap EP0101-NPEB00060_00-GTICLUB....rap
+
+# juego ya extraído de los .pkg
+python3 build.py --juego "/ruta/NPEB00060"
+
+# solo el ejecutable (sin datos del juego)
+python3 build.py --exe "/ruta/Racing Club+.exe"
+
+# la forma que usa `flatpak run --file-forwarding`
+python3 build.py @@ "/ruta/Racing Club+ Instalador.zip" @@
 ```
 
-o una carpeta ya extraída:
+`build.py` **no busca** en `~/Descargas` ni en `~/Documentos`: el selector del
+portal devuelve documentos (`/run/user/.../doc/...`) y solo esos se leen.
 
-```sh
-python3 build-flatpak.py "/ruta/Racing Club+"
-```
+Qué hace:
 
-El script también acepta el `.rar`/`.zip` del ROM, en **cualquier orden**:
+1. Se reejecuta dentro del contenedor (Toolbox en Fedora atomic; Toolbox o
+   Distrobox en el resto) y comprueba **sin red** que estén `flatpak-builder`,
+   el SDK y la extensión mingw.
+2. Prepara `flatpak/stage/input/` (paquete, dump o `.exe`) y
+   `flatpak/stage/src/` (código del juego).
+3. Ejecuta `flatpak-builder --disable-download`. El módulo
+   `racing-club-game` corre **dentro del sandbox**:
+   - paquete recompilado: lo extrae y verifica;
+   - dump: extrae los `.pkg`, descifra el `EBOOT` con el `.rap`, traduce
+     PPU/SPU a C++ (`tools/prepare_re.py`, `ppc2cpp.py`, `spu2cpp.py`) y
+     compila `recomp_boot` con mingw64;
+   - `.exe`: lo usa tal cual.
+4. Exporta a `repo/` y lo instala en el usuario desde el remoto local
+   `gticlub-local`, que queda **desactivado**: como la app se construye
+   localmente, `flatpak update` no tiene nada que descargar. Para actualizarla,
+   volvé a ejecutar `build.py`.
 
-```sh
-python3 build-flatpak.py "/ruta/Racing Club+ Instalador.zip" "/ruta/GTI Club...rar"
-python3 build-flatpak.py "/ruta/GTI Club...rar" "/ruta/Racing Club+ Instalador.zip"
-```
-
-El ROM es **opcional**: el zip del recompilado ya trae el juego y los datos.
-El script lo detecta, lo muestra y lo ignora si ya hay
-`Racing Club+/Racing Club+.exe`.
-
-Si no pasás nada, busca en XDG Downloads/Documents:
-
-- el zip `Racing Club+*.zip` (recompilado);
-- el `.rar`/`.zip` del ROM (`NPEB00060` o `GTI Club`).
-
-El script:
-
-1. Clasifica los argumentos (zip del recompilado / ROM) en cualquier orden.
-2. Extrae `Racing Club+/` del zip a `prebuilt/` (ignorado por git) si hace
-   falta.
-3. Verifica `Racing Club+.exe`, `juego/EBOOT.elf` (SHA1 oficial), `data` y
-   `shadercache`.
-4. Comprueba/instala los runtimes de usuario de Flathub (sin sudo).
-5. Construye el Flatpak con `flatpak-builder --user` y lo exporta a `repo/`
-   (ignorado por git).
-6. Lo instala en tu usuario desde el remoto local `gticlub-local`, separado
-   de Flathub, y lo deja desactivado.
-
-El remoto local queda desactivado después de instalar: como la app se
-construye localmente, `flatpak update` no tiene nada que descargar. Para
-actualizarla, volvé a ejecutar `build-flatpak.py`.
-
-`flatpak-builder` puede separar los símbolos de depuración en
-`io.github.nicobm.GtiClubRecomp.Debug`. No hace falta para jugar: el script no
-lo instala y quita el que haya dejado un build anterior. Si lo querés para
-`gdb`, ejecutá:
-
-```sh
-python3 build-flatpak.py --debug
-```
+No hay un segundo build: `build.py` es el único punto de entrada;
+`flatpak/game-module.py` es un módulo interno que corre dentro de
+`flatpak-builder`.
 
 Al terminar:
 
@@ -108,24 +104,51 @@ flatpak run --user io.github.nicobm.GtiClubRecomp
 
 También aparece en el menú como **Racing Club+**.
 
+### Opciones
+
+| Opción | Efecto |
+|---|---|
+| `--verbose` | muestra todo el build (por defecto, una línea por fase) |
+| `--clean` | ignora la caché (build completo) |
+| `--debug` | instala el runtime `.Debug` (símbolos para `gdb`) |
+| `--no-install` | construye el Flatpak pero no lo instala |
+| `--no-pick` | no abre el selector del portal |
+| `--no-verify` | no comprueba el SHA1 oficial del `EBOOT` (solo desarrollo) |
+| `--jobs N` | trabajos en paralelo |
+| `--toolbox` / `--distrobox` | fuerza el backend |
+| `--pkg`, `--rap`, `--juego`, `--exe` | entradas explícitas |
+
 ## Primera ejecución
 
-El lanzador (Python) copia el juego (~440 MB) a:
+Si el Flatpak se construyó con los datos del juego, el lanzador los copia
+(~440 MB) a:
 
-```
+```text
 ~/.var/app/io.github.nicobm.GtiClubRecomp/data/racing-club/game
 ```
 
 y prepara el prefijo de Wine en:
 
-```
+```text
 ~/.var/app/io.github.nicobm.GtiClubRecomp/data/wineprefix
 ```
 
-El `gtiport.ini` del paquete viene en 4K/fullscreen/72 Hz. El script lo ajusta
+Si se construyó **sin** datos (`--exe`), la primera ejecución pide el paquete.
+Se lo puede abrir con **Racing Club+** (clic derecho → Abrir con) o pasarlo por
+el portal:
+
+```sh
+flatpak run --file-forwarding --user io.github.nicobm.GtiClubRecomp \
+    @@ "/ruta/Racing Club+ Instalador.zip" @@
+```
+
+El paquete se copia a la carpeta privada de la app; el original no se toca. El
+`.rar`/`.zip` del ROM no se usa en ejecución: el dump se usa en el build.
+
+El `gtiport.ini` del paquete viene en 4K/fullscreen/72 Hz. `build.py` lo ajusta
 a **ventana 720p/60** para el primer arranque; después se cambia desde el menú
-**F1** del juego. Si ya tenías un `gtiport.ini` en el directorio de datos y no
-quieres esperar, borralo para que se copie el nuevo:
+**F1** del juego. Si ya tenías un `gtiport.ini` en la carpeta de datos y no
+querés esperar, borralo para que se copie el nuevo:
 
 ```sh
 rm -f ~/.var/app/io.github.nicobm.GtiClubRecomp/data/racing-club/game/gtiport.ini
@@ -139,7 +162,8 @@ rm -rf ~/.var/app/io.github.nicobm.GtiClubRecomp/data/racing-club
 
 ## Permisos del sandbox
 
-El manifiesto es 100 % Wayland y lo más cerrado posible:
+El manifiesto (`io.github.nicobm.GtiClubRecomp.yml`) es 100 % Wayland y lo más
+cerrado posible:
 
 | Permiso | Para qué |
 |---|---|
@@ -147,30 +171,67 @@ El manifiesto es 100 % Wayland y lo más cerrado posible:
 | `--socket=pulseaudio` | sonido |
 | `--device=dri` | GPU |
 | `--device=input` | mandos |
-| `--share=ipc` | memoria compartida |
-| `--allow=devel` | depuración con `gdb` (opcional) |
+| `--env=GTK_USE_PORTAL=1` | el selector de ficheros va por el portal |
 
 Y **no** tiene:
 
 - `--share=network`: sin red. El juego no puede abrir sockets ni conectar
-  online (esta build no implementa la pila de red). Tampoco puede descargar
-  nada.
+  online. Tampoco puede descargar nada.
 - `--filesystem=home`: no ve tu carpeta personal (`~/Documentos`,
   `~/Descargas`, etc.).
-- `--filesystem=host`: tampoco ve el resto del sistema (`/`, `/usr`, otros
-  usuarios...). `--nofilesystem=host` lo deja explícito.
+- `--filesystem=host`: tampoco ve el resto del sistema. El manifiesto lo deja
+  explícito con `--nofilesystem=host`, `--nofilesystem=home`,
+  `--nofilesystem=xdg-documents` y `--nofilesystem=xdg-download`.
+- `--allow=devel`: no hay acceso a depuradores en el sandbox distribuido.
 
 El juego solo escribe en su propio directorio de datos de Flatpak
 (`~/.var/app/io.github.nicobm.GtiClubRecomp`), permitido por defecto.
 
-Si alguna vez necesitás depurar con `gdb`, el runtime `--debug` y
-`--allow=devel` ya vienen preparados; no hace falta abrir red ni el home.
+### El portal
+
+El selector es `GtkFileChooserNative` (`flatpak/gti-file-picker.cpp`) y usa
+`org.freedesktop.portal.FileChooser`. El portal corre **fuera** del sandbox:
+puede ver todo el home, pero a la app solo le entrega el fichero elegido, como
+documento en `/run/user/.../doc/...`. El lanzador lo copia a su carpeta privada
+y el documento se puede revocar cuando termine.
+
+Desde una terminal, la forma equivalente es:
+
+```sh
+flatpak run --file-forwarding --user io.github.nicobm.GtiClubRecomp \
+    @@ "/ruta/Racing Club+ Instalador.zip" @@
+```
+
+`--file-forwarding` es el mismo portal de documentos: no hace falta darle a la
+app `--filesystem=home`.
+
+### Depurar con gdb
+
+`build.py --debug` instala el runtime `.Debug`, que `flatpak-builder` separa del
+build. No hace falta para jugar. El sandbox distribuido **no** incluye
+`--allow=devel`; si querés usar `gdb`, agregalo a mano una vez:
+
+```sh
+flatpak override --user --allow=devel io.github.nicobm.GtiClubRecomp
+flatpak run --user --command=sh io.github.nicobm.GtiClubRecomp
+```
+
+## Actualizar
+
+- **Juego / código:** volvé a ejecutar `python3 build.py` (con el paquete, el
+  dump o el `.exe`). El build sigue siendo offline.
+- **Wine / runtime:** el Flatpak usa la base `org.winehq.Wine//stable-26.08`;
+  una versión nueva del runtime se instala con `flatpak update` (eso sí usa
+  red). El juego se reconstruye con `build.py`.
+- **Datos del juego:** si el Flatpak trae datos nuevos, el lanzador copia solo
+  lo que falta; no pisa ajustes ni partidas. Para reimportar desde cero, borrá
+  `~/.var/app/io.github.nicobm.GtiClubRecomp/data/racing-club`.
 
 ## Si venís de la versión anterior
 
-La versión anterior instalaba el port `gtiport` en el sistema. Ahora el juego
-completo se instala en el **usuario**, sin sudo. Quitá la instalación de
-sistema una vez para que `flatpak run` no elija la vieja:
+La versión anterior usaba `build-flatpak.py` y podía escanear
+`~/Descargas`/`~/Documentos`. Ahora todo pasa por `build.py` y el portal. Quitá
+una posible instalación de sistema para que `flatpak run` elija la de usuario:
 
 ```sh
 flatpak uninstall --system io.github.nicobm.GtiClubRecomp
@@ -187,18 +248,17 @@ rm -rf ~/.var/app/io.github.nicobm.GtiClubRecomp
 
 ## Notas
 
-- No hace falta instalar `net.rpcs3.RPCS3`: el paquete del recompilado ya trae
-  el `EBOOT.elf` oficial y el `Racing Club+.exe` compilado.
-- No hace falta mingw, CMake, Ninja, SDL3 ni zlib: el juego ya está compilado.
-- El `.rar`/`.zip` del ROM no se usa para este camino: el paquete del
-  recompilado ya trae `juego/EBOOT.elf` y `juego/USRDIR`. Se acepta como
-  argumento para que puedas pasarlo, pero no se extrae.
-- El lanzador elige el **renderizador** según la GPU: **OpenGL** en una VM
-  con `virtio-gpu`/virgl y **Vulkan** en una GPU real (si Vulkan 1.3 no está
+- No hace falta instalar Wine, mingw, CMake, Ninja, SDL3 ni zlib en el host ni
+  en el contenedor: el build corre **dentro del sandbox de flatpak-builder**
+  (con la extensión mingw del SDK) y el juego usa el Wine del runtime. SDL3 y
+  capstone se usan desde binarios vendorizados en `flatpak/sources/`.
+- No hace falta RPCS3: el paquete recompilado ya trae el `EBOOT.elf` oficial y
+  el `Racing Club+.exe` compilado.
+- El lanzador elige el **renderizador** según la GPU: **OpenGL** en una VM con
+  `virtio-gpu`/virgl y **Vulkan** en una GPU real (si Vulkan 1.3 no está
   disponible, el juego vuelve solo a OpenGL). En virtio/virgl aplica
-  `MESA_GL_VERSION_OVERRIDE=4.5` (virgl anuncia 4.3 y el juego pide 4.5
-  core) y apaga los ICDs de Vulkan, porque la VM no tiene Vulkan salvo que se
-  habilite Venus en QEMU. Para elegir a mano:
+  `MESA_GL_VERSION_OVERRIDE=4.5` (virgl anuncia 4.3 y el juego pide 4.5 core)
+  y apaga los ICDs de Vulkan. Para elegir a mano:
   `--env=RACING_CLUB_RENDERER=gl`, `vulkan`, `d3d11` o `soft` (también se
   acepta `--env=RENDERER=...`); tiene prioridad sobre el menú F1. Para forzar
   software:
@@ -209,8 +269,7 @@ rm -rf ~/.var/app/io.github.nicobm.GtiClubRecomp
   No uses `flatpak override`: cambia la configuración para todas las
   ejecuciones. Los `--env` de una sola corrida son suficientes.
 - El `glcache` del paquete es de la GPU del autor; el lanzador lo borra **una
-  sola vez** y el juego regenera los shaders para tu GPU. Si se borrara en
-  cada arranque, se perdería esa caché y todo iría lento. Para forzar el
+  sola vez** y el juego regenera los shaders para tu GPU. Para forzar el
   borrado: `--env=RACING_CLUB_RESET_GLCACHE=1`. Para conservar incluso el del
   autor: `--env=RACING_CLUB_KEEP_GLCACHE=1`.
 - El juego es un `.exe` de Windows: SDL crea el contexto con **WGL**, que Wine
@@ -229,12 +288,9 @@ rm -rf ~/.var/app/io.github.nicobm.GtiClubRecomp
   antialiasing anisotrópico queda en 0 para aliviar el software. Después se
   cambia desde el menú **F1**.
 - Si después de actualizar el Flatpak seguís viendo todo blanco, borrá el ini
-  de tu carpeta de usuario y volvé a arrancar para que se copie el nuevo:
+  de tu carpeta de usuario y volvé a arrancar:
   ```sh
   rm -f ~/.var/app/io.github.nicobm.GtiClubRecomp/data/racing-club/game/gtiport.ini
   ```
-- Si el host no expone 3D al invitado (por ejemplo, virtio-gpu sin virgl),
-  el modo software muestra los logos pero es lento. El rendimiento por
-  hardware depende de que el host de la VM tenga virgl o passthrough.
 - El Flatpak contiene datos de tu copia del juego. Es para uso personal: no
   redistribuyas el paquete ni `prebuilt/`.

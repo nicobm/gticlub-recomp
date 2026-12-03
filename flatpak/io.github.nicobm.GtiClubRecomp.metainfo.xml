@@ -10,8 +10,14 @@
   <project_license>LicenseRef-proprietary</project_license>
   <description>
     <p>
-      Recompilación nativa para PC de GTI Club+ Rally Côte d'Azur.
-      Empaquetada localmente a partir del juego recompilado.
+      Recompilación nativa para PC de GTI Club+ Rally Côte d'Azur, empaquetada
+      como Flatpak 100 % Wayland y sin red. Renderiza con Vulkan (por defecto),
+      Direct3D 11 u OpenGL, con SMAA/FXAA, AMD FSR 1, sombras y reflejos a 2x/4x
+      y precarga de shaders.
+    </p>
+    <p>
+      No incluye archivos del juego: se construye a partir de tu propia copia
+      con build.py, en un contenedor Toolbox/Distrobox.
     </p>
   </description>
   <launchable type="desktop-id">io.github.nicobm.GtiClubRecomp.desktop</launchable>
@@ -19,6 +25,14 @@
   <url type="bugtracker">https://github.com/nicobm/gticlub-recomp/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.10" date="2026-12-03">
+      <description>
+        <p>
+          SMAA 1x y AMD FSR 1, sombras y reflejos a x2/x4, Vulkan por defecto,
+          precarga de shaders y reverb nativo.
+        </p>
+      </description>
+    </release>
     <release version="1.0" date="2026-11-23"/>
   </releases>
 </component>

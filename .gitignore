@@ -14,10 +14,13 @@ src/recomp/spu_gen/
 *.edat
 *.mp4
 
-# --- build-flatpak.py: artefactos locales ---
+# --- build.py: artefactos locales ---
 build-dir/
 repo/
 prebuilt/
+flatpak/stage/
+paquetes/
+build-win/
 .flatpak/
 .flatpak-builder/
 .flatpak-build/

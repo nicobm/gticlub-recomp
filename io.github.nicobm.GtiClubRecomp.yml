@@ -1,0 +1,149 @@
+id: io.github.nicobm.GtiClubRecomp
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.mingw-w64
+base: org.winehq.Wine
+base-version: stable-26.08
+command: racing-club-launch
+finish-args:
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  - --device=input
+  - --nofilesystem=host
+  - --nofilesystem=home
+  - --nofilesystem=xdg-documents
+  - --nofilesystem=xdg-download
+  - --env=GTK_USE_PORTAL=1
+cleanup:
+  - /include
+  - /lib/*.a
+  - /lib/cmake
+  - /lib/pkgconfig
+  - /bin/sdl3-config
+  - /share/aclocal
+  - /share/doc
+  - /share/man
+  - /share/SDL3
+  - '/lib/python3.*/site-packages/capstone*'
+  - '/lib/python3.*/site-packages/*capstone*'
+  - /share/applications/org.winehq.Wine.desktop
+  - /share/applications/winetricks.desktop
+  - '/share/icons/hicolor/*/apps/org.winehq.Wine.*'
+  - /share/icons/hicolor/scalable/apps/winetricks.svg
+  - /share/metainfo/org.winehq.Wine.metainfo.xml
+  - /share/metainfo/io.github.winetricks.Winetricks.metainfo.xml
+cleanup-commands:
+  - rm -rf /app/lib/python3.*/site-packages/capstone* /app/lib/python3.*/site-packages/capstone-5.0.7.dist-info
+  - rm -f /app/share/applications/org.winehq.Wine.desktop /app/share/applications/winetricks.desktop
+  - rm -f /app/share/icons/hicolor/*/apps/org.winehq.Wine.* /app/share/icons/hicolor/scalable/apps/winetricks.svg
+  - rm -f /app/share/metainfo/org.winehq.Wine.metainfo.xml /app/share/metainfo/io.github.winetricks.Winetricks.metainfo.xml
+modules:
+  # zlib se compila (es diminuto y no hay binario oficial para mingw).
+  # SDL3 y capstone se usan como binarios vendorizados en flatpak/sources:
+  # el build no compila lo que ya tiene un binario fiable, y todo es offline.
+  - name: zlib-mingw
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/mingw-w64/bin
+      cflags: -O2 -g
+      cflags-override: true
+      cxxflags: -O2 -g
+      cxxflags-override: true
+      ldflags: -L/usr/lib/sdk/mingw-w64/lib
+      ldflags-override: true
+    build-commands:
+      - cmake -S . -B _build -G Ninja -DCMAKE_SYSTEM_NAME=Windows
+          -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc
+          -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/app
+          -DBUILD_SHARED_LIBS=OFF
+      - cmake --build _build -j ${FLATPAK_BUILDER_N_JOBS}
+      - cmake --install _build
+    sources:
+      - type: archive
+        path: flatpak/sources/zlib-1.3.1.tar.gz
+
+  # SDL3-devel-3.4.20-mingw.tar.gz (release oficial de libsdl-org, zlib license)
+  # trae headers, el import lib, la config de CMake y SDL3.dll para x86_64.
+  - name: sdl3-mingw-prebuilt
+    buildsystem: simple
+    build-commands:
+      - install -d /app/include /app/lib/cmake /app/lib/pkgconfig /app/bin
+      - cp -a x86_64-w64-mingw32/include/SDL3 /app/include/
+      - cp -a x86_64-w64-mingw32/lib/libSDL3.dll.a /app/lib/
+      - cp -a x86_64-w64-mingw32/lib/libSDL3_test.a /app/lib/
+      - cp -a x86_64-w64-mingw32/lib/cmake/SDL3 /app/lib/cmake/
+      - cp -a x86_64-w64-mingw32/lib/pkgconfig/sdl3.pc /app/lib/pkgconfig/
+      - install -Dm755 x86_64-w64-mingw32/bin/SDL3.dll /app/bin/SDL3.dll
+    sources:
+      - type: archive
+        path: flatpak/sources/SDL3-devel-3.4.20-mingw.tar.gz
+        strip-components: 1
+
+  # Rueda oficial de capstone 5.0.7 (BSD) para Linux x86_64: trae la libreria
+  # ya compilada. Solo la usa la traduccion PPU -> C++ del dump; el cleanup la
+  # borra del Flatpak final.
+  - name: capstone-wheel
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-index --no-deps --no-warn-script-location --prefix=/app
+          capstone-5.0.7-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+    sources:
+      - type: file
+        path: flatpak/sources/capstone-5.0.7-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+
+  # El juego se genera y compila AQUI, dentro del sandbox de flatpak-builder:
+  # nunca en el host ni en el contenedor. Las entradas (paquete/dump/.exe) las
+  # prepara build.py en flatpak/stage/.
+  - name: racing-club-game
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/mingw-w64/bin
+      cflags: -O2 -g
+      cflags-override: true
+      cxxflags: -O2 -g
+      cxxflags-override: true
+      ldflags: -L/usr/lib/sdk/mingw-w64/lib
+      ldflags-override: true
+    build-commands:
+      - python3 game-module.py
+    sources:
+      - type: dir
+        path: flatpak/stage/src
+        dest: src
+      - type: dir
+        path: flatpak/stage/input
+        dest: input
+      - type: file
+        path: flatpak/game-module.py
+      - type: file
+        path: flatpak/stage/input/stamp.txt
+
+  - name: racing-club-picker
+    buildsystem: simple
+    build-commands:
+      - g++ -O2 -o gti-file-picker gti-file-picker.cpp $(pkg-config --cflags --libs gtk+-3.0)
+      - install -Dm755 gti-file-picker /app/bin/gti-file-picker
+    sources:
+      - type: file
+        path: flatpak/gti-file-picker.cpp
+
+  - name: racing-club
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 racing-club-launch /app/bin/racing-club-launch
+      - install -Dm644 io.github.nicobm.GtiClubRecomp.desktop /app/share/applications/io.github.nicobm.GtiClubRecomp.desktop
+      - install -Dm644 io.github.nicobm.GtiClubRecomp.svg /app/share/icons/hicolor/scalable/apps/io.github.nicobm.GtiClubRecomp.svg
+      - install -Dm644 io.github.nicobm.GtiClubRecomp.metainfo.xml /app/share/metainfo/io.github.nicobm.GtiClubRecomp.metainfo.xml
+    sources:
+      - type: file
+        path: flatpak/racing-club-launch
+      - type: file
+        path: flatpak/io.github.nicobm.GtiClubRecomp.desktop
+      - type: file
+        path: flatpak/io.github.nicobm.GtiClubRecomp.svg
+      - type: file
+        path: flatpak/io.github.nicobm.GtiClubRecomp.metainfo.xml
