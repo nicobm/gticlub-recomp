@@ -325,9 +325,11 @@ def ensure_tools() -> None:
             "    sudo dnf install -y flatpak flatpak-builder python3")
 
 
-def missing_refs() -> list[str]:
+def missing_refs(system: bool = True) -> list[str]:
+    """Refs que faltan en la instalacion indicada (por defecto, system)."""
+    base = ["flatpak", "info"] + (["--system"] if system else [])
     return [ref for ref in BUILD_REFS
-            if subprocess.run(["flatpak", "info", ref], stdout=subprocess.DEVNULL,
+            if subprocess.run(base + [ref], stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL, check=False).returncode != 0]
 
 
@@ -345,9 +347,11 @@ def ensure_host_refs() -> None:
     if not missing:
         return
     say("faltan refs de Flatpak; instalando en el sistema desde Flathub (una vez)...")
-    remotes = subprocess.run(["flatpak", "remotes", "--system", "--columns=name"],
+    remotes = subprocess.run(["flatpak", "remotes", "--system", "--show-disabled",
+                              "--columns=name"],
                              capture_output=True, text=True, check=False).stdout.splitlines()
-    if "flathub" not in [r.strip() for r in remotes]:
+    remotes = [r.strip() for r in remotes]
+    if "flathub" not in remotes:
         # remote-add no pasa por flatpak-system-helper: pkexec usa el dialogo
         # de polkit de GNOME en vez de pedir la contrasena por consola.
         if which("pkexec"):
@@ -356,6 +360,12 @@ def ensure_host_refs() -> None:
         else:
             run_checked(["flatpak", "remote-add", "--system", "--if-not-exists",
                          "flathub", FLATHUB_REPO])
+    else:
+        enabled = subprocess.run(["flatpak", "remotes", "--system", "--columns=name"],
+                                 capture_output=True, text=True, check=False).stdout.splitlines()
+        if "flathub" not in [r.strip() for r in enabled]:
+            cmd = ["flatpak", "remote-modify", "--system", "--enable", "flathub"]
+            run_checked((["pkexec"] if which("pkexec") else []) + cmd)
     # flatpak install --system usa polkit/flatpak-system-helper: sin sudo, el
     # escritorio muestra su dialogo de autenticacion.
     run_checked(["flatpak", "install", "--system", "-y", "flathub", *missing])
@@ -728,7 +738,7 @@ def build_flatpak(jobs: int) -> None:
     command = [
         "flatpak-builder", "--force-clean", "--disable-download",
         *(["--disable-cache"] if CLEAN else []),
-        "--disable-rofiles-fuse", "--ccache", "--user", "--jobs", str(jobs),
+        "--disable-rofiles-fuse", "--ccache", "--system", "--jobs", str(jobs),
         f"--repo={ROOT / 'repo'}", str(ROOT / "build-dir"), str(ROOT / MANIFEST),
     ]
     if VERBOSE:

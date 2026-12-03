@@ -89,7 +89,9 @@ Qué hace:
 1. Se reejecuta dentro del contenedor (Toolbox en Fedora atomic; Toolbox o
    Distrobox en el resto). La primera vez lo crea, instala `flatpak-builder` y
    los refs de Flathub que falten **en el sistema** (con red). Después el build
-   del juego es offline.
+   del juego es offline. El build usa la instalación **system** para el
+  SDK/runtime (`flatpak-builder --system`); la app se instala en el usuario
+  desde el remoto local.
 2. Prepara `flatpak/stage/input/` (paquete, dump o `.exe`) y
    `flatpak/stage/src/` (código del juego).
 3. Ejecuta `flatpak-builder --disable-download`. El módulo
