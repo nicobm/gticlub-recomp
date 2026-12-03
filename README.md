@@ -192,9 +192,9 @@ What it does **not** have:
 
 - `--share=network`: no network. The game cannot open sockets or play online.
 - `--filesystem=home`: it cannot see your home directory.
-- `--filesystem=host` (or any other host path): `--nofilesystem=host` makes
-  that explicit; `--nofilesystem=home`, `--nofilesystem=xdg-documents` and
-  `--nofilesystem=xdg-download` are listed too.
+- `--filesystem=host` (or any other host path): the sandbox has no filesystem
+  rules; `--nofilesystem=host` makes the denial explicit. `~/Documents` and
+  `~/Downloads` are not visible either (no permission is granted for them).
 - `--allow=devel`: no debugger access in the shipped sandbox.
 
 The game only writes to its own Flatpak data directory

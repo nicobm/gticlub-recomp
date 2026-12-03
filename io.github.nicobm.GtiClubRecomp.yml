@@ -13,9 +13,6 @@ finish-args:
   - --device=dri
   - --device=input
   - --nofilesystem=host
-  - --nofilesystem=home
-  - --nofilesystem=xdg-documents
-  - --nofilesystem=xdg-download
 cleanup:
   - /include
   - /lib/*.a

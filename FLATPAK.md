@@ -185,9 +185,9 @@ Y **no** tiene:
   online. Tampoco puede descargar nada.
 - `--filesystem=home`: no ve tu carpeta personal (`~/Documentos`,
   `~/Descargas`, etc.).
-- `--filesystem=host`: tampoco ve el resto del sistema. El manifiesto lo deja
-  explícito con `--nofilesystem=host`, `--nofilesystem=home`,
-  `--nofilesystem=xdg-documents` y `--nofilesystem=xdg-download`.
+- `--filesystem=host`: tampoco ve el resto del sistema. No hay ninguna regla
+  `--filesystem`: el manifiesto solo deja explícito `--nofilesystem=host`.
+  `~/Documentos` y `~/Descargas` tampoco se ven (no hay permiso para ello).
 - `--allow=devel`: no hay acceso a depuradores en el sandbox distribuido.
 
 El juego solo escribe en su propio directorio de datos de Flatpak
