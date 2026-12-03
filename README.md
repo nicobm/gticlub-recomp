@@ -60,17 +60,18 @@ game.
 - **Audio:** the MultiStream mixer runs recompiled on a separate thread; the
   reverb's three hot SPU loops run natively (bit-exact, `REVCHECK=1` verifies).
 - **Tooling:** the only entry point is **`build.py`**, in **Python 3**. The
-  build is **100 % offline**: no downloads, no host compilers. No `.bat`,
-  `.sh`, `make` or native Linux build.
+  game build is **100 % offline**; the first run prepares the container and the
+  system Flathub refs with network once. No `.bat`, `.sh`, `make` or native
+  Linux build.
 
 ## Flatpak (only supported way)
 
 ### Requirements
 
-- `toolbox` **or** `distrobox` (on Fedora atomic editions, Toolbox), with
-  `flatpak` and `flatpak-builder` installed **once**. The build itself never
-  installs anything.
-- System refs installed **once** (with network):
+- `toolbox` **or** `distrobox` (on Fedora atomic editions, Toolbox). The first
+  run creates it and installs `flatpak`, `flatpak-builder` and the system
+  Flathub refs **once**, with network. After that the game build is offline.
+- System refs (installed by the first run, or manually **once**):
   `org.freedesktop.Platform//26.08`, `org.freedesktop.Sdk//26.08`,
   `org.freedesktop.Platform.GL.default//26.08`,
   `org.winehq.Wine//stable-26.08` and
@@ -83,11 +84,13 @@ game.
       org.winehq.Wine//stable-26.08 \
       org.freedesktop.Sdk.Extension.mingw-w64//26.08
   ```
-- **No network during the build:** all sources are in the repository
+- **No network during the game build:** all sources are in the repository
   (`flatpak/sources/`), `flatpak-builder` runs with `--disable-download`, and
-  the game has no network permission either. `build.py` only reads the inputs
-  from `~/Downloads`/`~/Documents` or the paths you pass; the **app** never
-  reads those directories, it uses the Flatpak portal.
+  the game has no network permission either. Only the one-time setup
+  (container, `flatpak-builder`, missing system Flathub refs) uses network.
+  `build.py` only reads the inputs from `~/Downloads`/`~/Documents` or the
+  paths you pass; the **app** never reads those directories, it uses the
+  Flatpak portal.
 
 ### One entry point
 
@@ -132,8 +135,9 @@ What `build.py` does:
 
 1. re-executes itself inside a rootless **Toolbox** (Fedora atomic) or
    **Toolbox/Distrobox** container;
-2. checks (offline) that `flatpak-builder`, the runtime/SDK and the mingw-w64
-   SDK extension are installed;
+2. installs (once, with network) `flatpak-builder` in the container and any
+   missing Flathub refs in the **system** installation; the game build itself
+   is offline;
 3. stages the inputs and a copy of the source tree under `flatpak/stage/`;
 4. runs `flatpak-builder --disable-download`: the **`racing-club-game` module**
    extracts the package, or, with a dump, decrypts the `EBOOT`, translates the

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""build.py: construye e instala Racing Club+ como Flatpak, 100 % offline.
+"""build.py: construye e instala Racing Club+ como Flatpak (build del juego 100 % offline).
 
     python3 build.py [opciones] [paquete-o-dump...]
 
@@ -8,9 +8,10 @@ El juego se genera y compila **dentro del sandbox de flatpak-builder** (modulo
 prepara las entradas y lanza `flatpak-builder`; la compilacion mingw64 ocurre
 con el SDK de Flatpak y las fuentes vendorizadas en `flatpak/sources/`.
 
-El build no usa red: no instala runtimes, no descarga fuentes y no ejecuta
-`flatpak install` de nada remoto. Antes hay que tener instalados (una sola vez,
-con red) Flatpak, `flatpak-builder` en el contenedor y estos refs de usuario:
+La primera vez prepara el entorno con red: crea el contenedor, instala
+`flatpak-builder` dentro y, si faltan, instala estos refs de Flathub en el
+**sistema** (nunca en el usuario). Despues, el build del juego es 100 %
+offline: no descarga fuentes ni instala nada.
 
   org.freedesktop.Platform//26.08
   org.freedesktop.Sdk//26.08
@@ -69,6 +70,7 @@ DEBUG_ID = APP_ID + ".Debug"
 LOCAL_REMOTE = "gticlub-local"
 MANIFEST = APP_ID + ".yml"
 RUNTIME_VERSION = "26.08"
+FLATHUB_REPO = "https://flathub.org/repo/flathub.flatpakrepo"
 
 RUNTIME_REF = f"org.freedesktop.Platform//{RUNTIME_VERSION}"
 SDK_REF = f"org.freedesktop.Sdk//{RUNTIME_VERSION}"
@@ -168,6 +170,12 @@ def which(name: str) -> bool:
     return shutil.which(name) is not None
 
 
+def sudo_cmd() -> list[str]:
+    if os.geteuid() == 0 or not which("sudo"):
+        return []
+    return ["sudo"]
+
+
 def sha1_of(path) -> str:
     h = hashlib.sha1()
     with open(path, "rb") as f:
@@ -263,15 +271,6 @@ def container_listing(backend: str) -> str:
         return ""
 
 
-def image_exists() -> bool:
-    try:
-        return subprocess.run(["podman", "image", "exists", BUILD_IMAGE],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                              check=False).returncode == 0
-    except OSError:
-        return False
-
-
 def container_reexec(argv: list[str]) -> None:
     if in_container():
         return
@@ -282,21 +281,24 @@ def container_reexec(argv: list[str]) -> None:
     if not which(backend):
         die(f"falta {backend}; instalalo (una vez) y volve a ejecutar build.py.")
     if not re.search(rf"\b{re.escape(CONTAINER)}\b", container_listing(backend)):
-        if not image_exists():
-            die(f"no existe el contenedor {CONTAINER} ni la imagen {BUILD_IMAGE}.\n"
-                "  Crea la imagen una vez (con red) y volve a intentar:\n"
-                f"    podman pull {BASE_IMAGE}\n"
-                f"    podman tag {BASE_IMAGE} {BUILD_IMAGE}\n"
-                f"    toolbox create --image {BUILD_IMAGE} {CONTAINER}\n"
-                "  (o `distrobox create --image ... --name ...`).")
-        say(f"creando el contenedor {CONTAINER} ({backend})...")
+        say(f"creando el contenedor {CONTAINER} ({backend}); la primera vez puede descargar la imagen...")
         if backend == "toolbox":
-            status = run_quiet(["toolbox", "create", "--assumeyes", "--image", BUILD_IMAGE, CONTAINER])
+            # La imagen por defecto es la del Fedora del host. Si no se puede,
+            # se prueba la imagen fijada fedora-toolbox:45.
+            status = run_quiet(["toolbox", "--assumeyes", "create", CONTAINER])
+            if status != 0:
+                run_quiet(["podman", "pull", BASE_IMAGE])
+                run_quiet(["podman", "tag", BASE_IMAGE, BUILD_IMAGE])
+                status = run_quiet(["toolbox", "--assumeyes", "create", "--image", BUILD_IMAGE, CONTAINER])
         else:
             status = run_quiet(["distrobox", "create", "--name", CONTAINER,
-                                "--image", os.environ.get("GTI_BUILD_IMAGE", BUILD_IMAGE), "--yes"])
+                                "--image", os.environ.get("GTI_BUILD_IMAGE", BASE_IMAGE), "--yes"])
         if status != 0 and not re.search(rf"\b{re.escape(CONTAINER)}\b", container_listing(backend)):
-            die(f"{backend} no pudo crear {CONTAINER}")
+            die(f"{backend} no pudo crear {CONTAINER}.\n"
+                f"  Crea la imagen/contenedor una vez (con red) y volve a intentar:\n"
+                f"    podman pull {BASE_IMAGE}\n"
+                f"    podman tag {BASE_IMAGE} {BUILD_IMAGE}\n"
+                f"    toolbox --assumeyes create --image {BUILD_IMAGE} {CONTAINER}")
     say(f"reejecutando dentro de {CONTAINER} ({backend})...")
     script = str(Path(__file__).resolve())
     os.environ["GTI_BUILD_CONTAINER"] = backend
@@ -306,15 +308,21 @@ def container_reexec(argv: list[str]) -> None:
                             "env", "GTI_BUILD_CONTAINER=distrobox", "python3", script, *argv])
 
 
-# ------------------------------------------------------------------ comprobaciones offline
+# ------------------------------------------------------------------ preparacion (una vez) y refs
 
 
 def ensure_tools() -> None:
     missing = [t for t in ("flatpak", "flatpak-builder", "python3") if not which(t)]
+    if not missing:
+        return
+    if in_container() and which("dnf"):
+        say("instalando flatpak/flatpak-builder en el contenedor (una vez)...")
+        run_checked([*sudo_cmd(), "dnf", "install", "-y", "flatpak", "flatpak-builder", "python3"])
+        missing = [t for t in ("flatpak", "flatpak-builder", "python3") if not which(t)]
     if missing:
         die("faltan herramientas en el contenedor: " + ", ".join(missing) + "\n"
-            "  El build es offline: instalalas una vez dentro del contenedor, por ejemplo:\n"
-            "    sudo dnf install -y flatpak flatpak-builder")
+            "  Instalalas una vez dentro del contenedor y volve a intentar:\n"
+            "    sudo dnf install -y flatpak flatpak-builder python3")
 
 
 def require_refs() -> None:
@@ -323,10 +331,26 @@ def require_refs() -> None:
         if subprocess.run(["flatpak", "info", ref], stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL, check=False).returncode != 0:
             missing.append(ref)
-    if missing:
-        die("faltan refs de Flatpak (el build no usa red):\n  " + "\n  ".join(missing) +
-            "\n  Instalalos una vez, con red, en el sistema (nunca en el usuario):\n"
-            "    flatpak install --system flathub " + " ".join(missing))
+    if not missing:
+        return
+
+    # Preparacion (una sola vez): los refs de Flathub van SIEMPRE al sistema,
+    # nunca al usuario. El build del juego sigue siendo offline despues.
+    say("faltan refs de Flatpak; instalando en el sistema desde Flathub (una vez)...")
+    remotes = subprocess.run(["flatpak", "remotes", "--system", "--columns=name"],
+                             capture_output=True, text=True, check=False).stdout.splitlines()
+    if "flathub" not in [r.strip() for r in remotes]:
+        run_checked([*sudo_cmd(), "flatpak", "remote-add", "--system", "--if-not-exists",
+                     "flathub", FLATHUB_REPO])
+    run_checked([*sudo_cmd(), "flatpak", "install", "--system", "-y", "flathub", *missing])
+
+    still = [ref for ref in missing
+             if subprocess.run(["flatpak", "info", ref], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, check=False).returncode != 0]
+    if still:
+        die("no pude instalar estos refs en el sistema:\n  " + "\n  ".join(still) +
+            "\n  Instalalos a mano, con red, en el sistema (nunca en el usuario):\n"
+            "    sudo flatpak install --system flathub " + " ".join(still))
 
 
 # ------------------------------------------------------------------ buscar entradas (XDG)

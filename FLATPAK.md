@@ -4,8 +4,9 @@
 `flatpak-builder`; el juego se genera y compila **dentro del sandbox de
 flatpak-builder** (nunca en el host ni en el contenedor) con la extensión
 `org.freedesktop.Sdk.Extension.mingw-w64`, y el Flatpak resultante se instala
-en el **usuario** sobre la base `org.winehq.Wine`. El build es **100 %
-offline**.
+en el **usuario** sobre la base `org.winehq.Wine`. El build del juego es
+**100 % offline**; la primera ejecución prepara el contenedor y los refs de
+Flathub en el sistema (con red, una sola vez).
 
 El Flatpak es **100 % Wayland**, **sin red**, **sin acceso al home**, a
 `~/Documentos` ni a `~/Descargas`. Los ficheros del juego que no van dentro del
@@ -15,8 +16,9 @@ paquete se importan por el **portal de documentos** de Flatpak
 ## Requisitos
 
 - Un contenedor de build (`toolbox` en Fedora atomic, `distrobox` en el
-  resto) con `flatpak` y `flatpak-builder` instalados **una sola vez**.
-- Refs de **sistema** instalados **una sola vez** (con red; nunca de usuario):
+  resto). La primera ejecución lo crea e instala `flatpak-builder` dentro.
+- Refs de **sistema** instalados **una sola vez** (con red; nunca de usuario).
+  `build.py` los instala solo si faltan:
   - `org.freedesktop.Platform//26.08`
   - `org.freedesktop.Sdk//26.08`
   - `org.freedesktop.Platform.GL.default//26.08`
@@ -30,9 +32,10 @@ paquete se importan por el **portal de documentos** de Flatpak
       org.winehq.Wine//stable-26.08 \
       org.freedesktop.Sdk.Extension.mingw-w64//26.08
   ```
-- **Nada de red durante el build:** las fuentes están vendorizadas en
+- **Nada de red durante el build del juego:** las fuentes están vendorizadas en
   `flatpak/sources/`, `flatpak-builder` corre con `--disable-download` y el
-  juego no tiene permiso de red.
+  juego no tiene permiso de red. Solo la preparación inicial (contenedor,
+  `flatpak-builder` y refs que falten) usa red.
 
 ## Uso
 
@@ -83,8 +86,9 @@ construyó sin datos, el lanzador los pide por el portal de Flatpak.
 Qué hace:
 
 1. Se reejecuta dentro del contenedor (Toolbox en Fedora atomic; Toolbox o
-   Distrobox en el resto) y comprueba **sin red** que estén `flatpak-builder`,
-   el SDK y la extensión mingw.
+   Distrobox en el resto). La primera vez lo crea, instala `flatpak-builder` y
+   los refs de Flathub que falten **en el sistema** (con red). Después el build
+   del juego es offline.
 2. Prepara `flatpak/stage/input/` (paquete, dump o `.exe`) y
    `flatpak/stage/src/` (código del juego).
 3. Ejecuta `flatpak-builder --disable-download`. El módulo
